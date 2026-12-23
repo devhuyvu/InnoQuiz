@@ -53,10 +53,20 @@ function Privacy() {
         <p>Bên kiểm soát dữ liệu là {DATA_CONTROLLER}. Bạn có thể liên hệ qua biểu mẫu hỗ trợ, kể cả khi chưa đăng nhập.</p>
         <ul className="list-disc space-y-2 pl-5 marker:text-indigo-500">
           <li><strong>Tài khoản.</strong> Họ tên, mã sinh viên, ngành, lớp và email giúp xác thực tài khoản và chọn đúng học phần. Hệ thống lưu mật khẩu dưới dạng băm và gửi mã xác thực qua dịch vụ email. Tài khoản mới có bản ghi thời điểm và phiên bản điều khoản, nội dung đồng ý khi đăng ký.</li>
+          <li><strong>Đăng nhập liên kết.</strong> Nếu bạn liên kết Google hoặc Facebook, Quiz-Hub lưu tên nhà cung cấp, mã định danh tài khoản do nhà cung cấp cấp và thời điểm liên kết. Quiz-Hub dùng mã định danh để tìm đúng tài khoản khi bạn đăng nhập. Thông tin phục vụ yêu cầu đăng nhập đang thực hiện hết hạn sau 10 phút.</li>
           <li><strong>Học tập.</strong> Hệ thống dùng đề thi, câu trả lời, thời gian làm bài, điểm, mục yêu thích và tiến độ để chấm bài, lưu lịch sử và hỗ trợ ôn tập.</li>
           <li><strong>An toàn tài khoản.</strong> Nhật ký có thể ghi địa chỉ IP, trình duyệt, thiết bị, thời điểm truy cập và sự kiện đăng nhập để quản lý phiên và phát hiện bất thường.</li>
           <li><strong>Hỗ trợ.</strong> Quản trị viên nhận họ tên, số điện thoại, chủ đề và lời nhắn bạn gửi để xử lý yêu cầu và liên hệ lại.</li>
         </ul>
+      </section>
+      <section>
+        <h2>Xóa dữ liệu đăng nhập Google hoặc Facebook</h2>
+        <ol className="list-decimal space-y-2 pl-5 marker:text-indigo-500">
+          <li>Đăng nhập bằng mật khẩu Quiz-Hub và mở <Link className={textLink} to="/profile">Hồ sơ cá nhân</Link>.</li>
+          <li>Chọn <strong>Bảo mật</strong>, tìm mục <strong>Tài khoản đăng nhập liên kết</strong> và chọn <strong>Gỡ liên kết</strong> bên cạnh Google hoặc Facebook.</li>
+          <li>Nhập mật khẩu Quiz-Hub và chọn <strong>Xác nhận gỡ liên kết</strong>. Quiz-Hub xóa mã định danh đã liên kết và các yêu cầu liên kết đang chờ của nhà cung cấp đó.</li>
+        </ol>
+        <p>Nếu bạn không truy cập được tài khoản, hãy <Link className={textLink} to="/contact">gửi yêu cầu hỗ trợ</Link>. Nêu tài khoản Quiz-Hub và nhà cung cấp bạn muốn gỡ để bộ phận hỗ trợ xác minh yêu cầu.</p>
       </section>
       <section>
         <h2>Ai có thể xem?</h2>
