@@ -17,6 +17,7 @@ import type { Major, AcademicClass } from "../../../types/academic.interface";
 import { useAuthForm } from "../../../hooks/useAuthForm";
 import { validateRegisterForm } from "../../../validations/auth.validate";
 import { useNotification } from "../../../components/Notification";
+import { DATA_CONTROLLER, NOTICE_VERSION } from "../../community/pages/legal-notice";
 import logo from "../../../assets/images/logo_quiz.png";
 
 export default function RegisterPage() {
@@ -29,6 +30,7 @@ export default function RegisterPage() {
   const [majors, setMajors] = useState<Major[]>([]);
   const [loadingMajors, setLoadingMajors] = useState(true);
   const [majorsError, setMajorsError] = useState<string | null>(null);
+  const [majorRequest, setMajorRequest] = useState(0);
 
   const [classes, setClasses] = useState<AcademicClass[]>([]);
   const [loadingClasses, setLoadingClasses] = useState(false);
@@ -45,9 +47,10 @@ export default function RegisterPage() {
         cohort: "",
         classId: "",
         agree: false,
+        accountConsent: false,
       },
-      (v) =>
-        validateRegisterForm(
+      (v) => {
+        const validation = validateRegisterForm(
           v.fullname,
           v.studentCode,
           v.email,
@@ -57,26 +60,29 @@ export default function RegisterPage() {
           v.cohort,
           v.classId,
           v.agree,
-        ),
+        );
+        if (!v.accountConsent) {
+          validation.accountConsent = "Cần sự đồng ý của bạn để tạo và xác thực tài khoản.";
+        }
+        return validation;
+      },
     );
 
   // 1. Tải danh sách ngành học hợp lệ (status = ACTIVE & allowRegistration = true)
-  const fetchMajors = async () => {
-    try {
-      setLoadingMajors(true);
-      setMajorsError(null);
-      const data = await majorApi.getPublicMajors();
-      setMajors(data);
-    } catch {
-      setMajorsError("Không thể tải danh sách ngành học. Vui lòng thử lại!");
-    } finally {
-      setLoadingMajors(false);
-    }
+  const retryMajors = () => {
+    setLoadingMajors(true);
+    setMajorsError(null);
+    setMajorRequest((value) => value + 1);
   };
 
   useEffect(() => {
-    fetchMajors();
-  }, []);
+    let active = true;
+    majorApi.getPublicMajors()
+      .then((data) => { if (active) setMajors(data); })
+      .catch(() => { if (active) setMajorsError("Không thể tải danh sách ngành học."); })
+      .finally(() => { if (active) setLoadingMajors(false); });
+    return () => { active = false; };
+  }, [majorRequest]);
 
   // 2. Danh sách Khóa đào tạo lấy từ danh sách lớp học của ngành đã chọn
   const availableCohorts = useMemo(() => {
@@ -186,7 +192,7 @@ export default function RegisterPage() {
     if (!validate()) {
       showError(
         "Thông tin không hợp lệ",
-        "Vui lòng kiểm tra lại tất cả các trường dữ liệu bắt buộc (Họ tên, MSSV, Ngành, Khóa, Lớp...).",
+        "Vui lòng kiểm tra các trường bắt buộc và hai mục xác nhận cuối biểu mẫu.",
       );
       return;
     }
@@ -200,6 +206,11 @@ export default function RegisterPage() {
         password: values.password,
         majorId: values.majorId,
         classId: values.classId ? values.classId : null,
+        consent: {
+          version: NOTICE_VERSION,
+          terms: values.agree,
+          account: values.accountConsent,
+        },
       });
 
       showSuccess(
@@ -239,7 +250,7 @@ export default function RegisterPage() {
     <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#090D1A] flex items-center justify-center p-4 sm:p-6 lg:p-10 transition-colors">
       <div className="w-full max-w-5xl bg-white dark:bg-[#111827] rounded-[20px] border border-[#E2E8F0] dark:border-slate-800 shadow-xs overflow-hidden grid grid-cols-1 lg:grid-cols-12 transition-colors">
         {/* Left Section (Branding Banner) */}
-        <section className="lg:col-span-5 bg-[#EEF2FF] dark:bg-[#0B0F19] p-8 sm:p-10 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-[#E2E8F0] dark:border-slate-800 relative overflow-hidden">
+        <section className="hidden lg:flex lg:col-span-5 bg-[#EEF2FF] dark:bg-[#0B0F19] p-10 flex-col justify-between border-r border-[#E2E8F0] dark:border-slate-800 relative overflow-hidden">
           <div className="absolute top-0 right-0 w-48 h-48 bg-[#7C3AED]/10 rounded-full blur-2xl pointer-events-none" />
           <div className="absolute bottom-0 left-0 w-48 h-48 bg-[#06B6D4]/10 rounded-full blur-2xl pointer-events-none" />
 
@@ -273,12 +284,9 @@ export default function RegisterPage() {
                 HUBT
               </span>
 
-              <h1 className="text-2xl sm:text-3xl font-bold text-[#0F172A] dark:text-white tracking-tight leading-tight">
-                Tạo tài khoản sinh viên <br />
-                <span className="text-[#4F46E5] dark:text-indigo-400">
-                  bắt đầu ôn luyện ngay.
-                </span>
-              </h1>
+              <p className="text-3xl font-bold text-[#0F172A] dark:text-white tracking-tight leading-tight">
+                Ôn luyện theo ngành học của bạn
+              </p>
 
               <p className="mt-3 text-xs sm:text-sm text-[#475569] dark:text-slate-400 leading-relaxed">
                 Đăng ký tài khoản với mã sinh viên và ngành học của bạn để tiếp
@@ -306,8 +314,8 @@ export default function RegisterPage() {
         </section>
 
         {/* Right Section (Register Form) */}
-        <section className="lg:col-span-7 p-6 sm:p-10 flex items-center justify-center">
-          <div className="w-full max-w-md">
+        <section className="lg:col-span-7 min-w-0 p-4 sm:p-10 flex items-center justify-center">
+          <div className="w-full min-w-0 max-w-md">
             {/* Mobile Brand Header */}
             <div className="lg:hidden flex items-center justify-center mb-6">
               <Link to="/" className="inline-flex items-center gap-2.5">
@@ -333,9 +341,9 @@ export default function RegisterPage() {
             </div>
 
             <div className="mb-6">
-              <h2 className="text-2xl font-bold text-[#0F172A] dark:text-white tracking-tight">
-                Đăng ký tài khoản Sinh viên
-              </h2>
+              <h1 className="text-2xl font-bold text-[#0F172A] dark:text-white tracking-tight">
+                Đăng ký tài khoản sinh viên
+              </h1>
               <p className="mt-1 text-[#475569] dark:text-slate-400 text-xs sm:text-sm">
                 Điền thông tin học tập của bạn để tham gia hệ thống Inno Quiz.
               </p>
@@ -344,10 +352,13 @@ export default function RegisterPage() {
             <form className="space-y-3.5" onSubmit={handleSubmit} noValidate>
               {/* 1. Họ và tên */}
               <div>
-                <label className="block text-xs font-semibold text-[#0F172A] dark:text-slate-200 mb-1">
+                <label htmlFor="fullname" className="block text-xs font-semibold text-[#0F172A] dark:text-slate-200 mb-1">
                   Họ và tên <span className="text-rose-500">*</span>
                 </label>
                 <Input
+                  id="fullname"
+                  autoComplete="name"
+                  required
                   type="text"
                   placeholder="Nhập đầy đủ họ tên"
                   value={values.fullname}
@@ -364,10 +375,12 @@ export default function RegisterPage() {
 
               {/* 2. Mã sinh viên */}
               <div>
-                <label className="block text-xs font-semibold text-[#0F172A] dark:text-slate-200 mb-1">
+                <label htmlFor="studentCode" className="block text-xs font-semibold text-[#0F172A] dark:text-slate-200 mb-1">
                   Mã sinh viên (MSV) <span className="text-rose-500">*</span>
                 </label>
                 <Input
+                  id="studentCode"
+                  required
                   type="text"
                   placeholder="Nhập mã sinh viên"
                   value={values.studentCode}
@@ -385,18 +398,6 @@ export default function RegisterPage() {
 
               {/* 3. Ngành học (SearchableSelect với ô tìm kiếm tức thì) */}
               <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-xs font-semibold text-[#0F172A] dark:text-slate-200 flex items-center gap-1">
-                    <GraduationCap className="w-3.5 h-3.5 text-indigo-500" />
-                    Ngành đào tạo <span className="text-rose-500">*</span>
-                  </label>
-                  {loadingMajors && (
-                    <span className="text-[11px] text-slate-400 flex items-center gap-1">
-                      <RefreshCw className="w-3 h-3 animate-spin" /> Đang tải...
-                    </span>
-                  )}
-                </div>
-
                 {majorsError ? (
                   <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/50 flex items-center justify-between text-xs text-rose-600">
                     <span className="flex items-center gap-1.5">
@@ -405,7 +406,7 @@ export default function RegisterPage() {
                     </span>
                     <button
                       type="button"
-                      onClick={fetchMajors}
+                      onClick={retryMajors}
                       className="underline font-semibold cursor-pointer"
                     >
                       Thử lại
@@ -413,7 +414,10 @@ export default function RegisterPage() {
                   </div>
                 ) : (
                   <SearchableSelect
-                    placeholder="-- Tìm kiếm & chọn ngành học của bạn --"
+                    label="Ngành đào tạo"
+                    required
+                    disabled={loadingMajors}
+                    placeholder={loadingMajors ? "Đang tải ngành..." : "Tìm và chọn ngành học"}
                     searchPlaceholder="Nhập tên ngành hoặc mã số (VD: CNTT, Kinh tế, 7480201...)"
                     options={majors.map((m) => ({
                       value: m.id,
@@ -434,12 +438,14 @@ export default function RegisterPage() {
 
               {/* 4. Khóa đào tạo (Bắt buộc, chọn K28, K29, K30...) */}
               <div>
-                <label className="text-xs font-semibold text-[#0F172A] dark:text-slate-200 flex items-center gap-1 mb-1">
+                <label htmlFor="cohort" className="text-xs font-semibold text-[#0F172A] dark:text-slate-200 flex items-center gap-1 mb-1">
                   <Calendar className="w-3.5 h-3.5 text-indigo-500" />
                   Khóa sinh viên <span className="text-rose-500">*</span>
                 </label>
 
                 <select
+                  id="cohort"
+                  required
                   disabled={!values.majorId}
                   value={values.cohort}
                   onChange={(e) => handleCohortSelect(e.target.value)}
@@ -473,11 +479,7 @@ export default function RegisterPage() {
 
               {/* 5. Mã lớp học phần (SearchableSelect tự động lọc theo Khóa & Ngành) */}
               <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-xs font-semibold text-[#0F172A] dark:text-slate-200 flex items-center gap-1">
-                    <Layers className="w-3.5 h-3.5 text-blue-500" />
-                    Mã lớp học phần <span className="text-rose-500">*</span>
-                  </label>
+                <div role="status">
                   {loadingClasses && (
                     <span className="text-[11px] text-slate-400 flex items-center gap-1">
                       <RefreshCw className="w-3 h-3 animate-spin" /> Đang tải
@@ -492,6 +494,8 @@ export default function RegisterPage() {
                 </div>
 
                 <SearchableSelect
+                  label="Mã lớp học phần"
+                  required
                   disabled={!values.cohort || loadingClasses}
                   placeholder={
                     !values.majorId
@@ -528,11 +532,14 @@ export default function RegisterPage() {
 
               {/* 5. Email */}
               <div>
-                <label className="block text-xs font-semibold text-[#0F172A] dark:text-slate-200 mb-1">
+                <label htmlFor="email" className="block text-xs font-semibold text-[#0F172A] dark:text-slate-200 mb-1">
                   Email nhận mã xác thực{" "}
                   <span className="text-rose-500">*</span>
                 </label>
                 <Input
+                  id="email"
+                  autoComplete="email"
+                  required
                   type="email"
                   placeholder="sinhvien@hubt.edu.vn hoặc gmail cá nhân"
                   value={values.email}
@@ -550,11 +557,14 @@ export default function RegisterPage() {
               {/* 6. Mật khẩu & Xác nhận */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-[#0F172A] dark:text-slate-200 mb-1">
+                  <label htmlFor="password" className="block text-xs font-semibold text-[#0F172A] dark:text-slate-200 mb-1">
                     Mật khẩu <span className="text-rose-500">*</span>
                   </label>
                   <div className="relative">
                     <Input
+                      id="password"
+                      autoComplete="new-password"
+                      required
                       type={showPassword ? "text" : "password"}
                       placeholder="Tối thiểu 6 ký tự"
                       value={values.password}
@@ -565,8 +575,9 @@ export default function RegisterPage() {
                     />
                     <button
                       type="button"
+                      aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
                       onClick={() => setShowPassword(!showPassword)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[#94A3B8] dark:text-slate-500 hover:text-[#475569] dark:hover:text-slate-300 cursor-pointer"
+                      className="absolute right-1 top-1/2 -translate-y-1/2 p-2 text-slate-600 dark:text-slate-300 hover:text-indigo-700 dark:hover:text-indigo-200 cursor-pointer"
                     >
                       {showPassword ? (
                         <EyeOff className="w-4 h-4" />
@@ -583,10 +594,13 @@ export default function RegisterPage() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-[#0F172A] dark:text-slate-200 mb-1">
+                  <label htmlFor="confirmPassword" className="block text-xs font-semibold text-[#0F172A] dark:text-slate-200 mb-1">
                     Xác nhận mật khẩu <span className="text-rose-500">*</span>
                   </label>
                   <Input
+                    id="confirmPassword"
+                    autoComplete="new-password"
+                    required
                     type={showPassword ? "text" : "password"}
                     placeholder="Nhập lại mật khẩu"
                     value={values.confirmPassword}
@@ -604,32 +618,54 @@ export default function RegisterPage() {
                 </div>
               </div>
 
-              {/* 7. Điều khoản */}
-              <div>
-                <label className="flex items-start gap-2 pt-1 cursor-pointer select-none">
+              <fieldset className="space-y-2 text-sm leading-5 text-slate-700 dark:text-slate-200">
+                <legend className="sr-only">Xác nhận đăng ký</legend>
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs font-semibold text-indigo-700 dark:text-indigo-300">
+                  <Link to="/terms" target="_blank" rel="noopener noreferrer" className="inline-flex items-center min-h-7 underline underline-offset-4">
+                    Điều khoản sử dụng<span className="sr-only"> (mở thẻ mới)</span>
+                  </Link>
+                  <Link to="/privacy" target="_blank" rel="noopener noreferrer" className="inline-flex items-center min-h-7 underline underline-offset-4">
+                    Quyền riêng tư và cách rút lại đồng ý<span className="sr-only"> (mở thẻ mới)</span>
+                  </Link>
+                </div>
+                <label className="flex min-h-6 items-start gap-2 cursor-pointer">
                   <input
+                    id="accept-terms"
                     type="checkbox"
+                    required
+                    aria-invalid={!!errors.agree}
+                    aria-describedby={errors.agree ? "terms-error" : undefined}
                     checked={values.agree}
                     onChange={(e) => handleChange("agree", e.target.checked)}
-                    className="mt-0.5 w-4 h-4 text-[#4F46E5] dark:text-indigo-500 border-[#CBD5E1] dark:border-slate-700 bg-white dark:bg-[#111827] rounded focus:ring-[#4F46E5] cursor-pointer"
+                    className="mt-0.5 size-4 shrink-0 accent-indigo-600 cursor-pointer"
                   />
-                  <span className="text-xs text-[#64748B] dark:text-slate-400 leading-5">
-                    Tôi đồng ý với{" "}
-                    <Link to="/terms" className="text-[#4F46E5] dark:text-indigo-400 font-semibold">
-                      Điều khoản sử dụng
-                    </Link>{" "}
-                    và{" "}
-                    <Link to="/privacy" className="text-[#4F46E5] dark:text-indigo-400 font-semibold">
-                      Chính sách quyền riêng tư
-                    </Link>
-                  </span>
+                  Tôi chấp nhận điều khoản sử dụng Inno Quiz.
                 </label>
                 {errors.agree && (
-                  <p className="text-xs text-[#EF4444] mt-1 font-medium">
+                  <p id="terms-error" role="alert" className="text-xs text-rose-700 dark:text-rose-300 font-medium">
                     {errors.agree}
                   </p>
                 )}
-              </div>
+                <label className="flex items-start gap-2 cursor-pointer">
+                  <input
+                    id="consent-account"
+                    type="checkbox"
+                    required
+                    aria-invalid={!!errors.accountConsent}
+                    aria-describedby={errors.accountConsent ? "consent-error" : undefined}
+                    checked={values.accountConsent}
+                    onChange={(e) => handleChange("accountConsent", e.target.checked)}
+                    className="mt-0.5 size-4 shrink-0 accent-indigo-600 cursor-pointer"
+                  />
+                  Tôi đồng ý để {DATA_CONTROLLER} dùng họ tên, mã sinh viên, ngành, lớp,
+                  email và thông tin đăng nhập để tạo và xác thực tài khoản sinh viên.
+                </label>
+                {errors.accountConsent && (
+                  <p id="consent-error" role="alert" className="text-xs text-rose-700 dark:text-rose-300 font-medium">
+                    {errors.accountConsent}
+                  </p>
+                )}
+              </fieldset>
 
               <Button type="submit" fullWidth size="md" disabled={loading}>
                 {loading ? "Đang xử lý đăng ký..." : "Tạo tài khoản sinh viên"}

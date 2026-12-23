@@ -128,6 +128,7 @@ export type ContentSegmentType = "TEXT" | "CODE" | "IMAGE" | "MATH";
 export interface ContentSegment {
   id: string;
   type: ContentSegmentType;
+  role?: "PASSAGE";
   rawContent: string;
   normalizedContent: string;
   language?: string;

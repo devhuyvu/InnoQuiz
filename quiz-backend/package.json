@@ -11,7 +11,7 @@
     "postinstall": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "test:pet": "node --test tests/pet.test.js tests/pet.integration.test.js",
-    "test": "node --test tests/account-security.test.js tests/result-publication.test.js tests/activity-policy.test.js tests/activity-quiz-options.test.js tests/activity-class-options.test.js tests/attempt-expiry.test.js tests/community.test.js tests/workspace.test.js tests/quiz-integrity.test.js tests/quiz-integrity.services.test.js tests/pet.test.js",
+    "test": "node --test tests/account-security.test.js tests/registration-consent.test.js tests/result-publication.test.js tests/activity-policy.test.js tests/activity-quiz-options.test.js tests/activity-class-options.test.js tests/attempt-expiry.test.js tests/community.test.js tests/workspace.test.js tests/quiz-integrity.test.js tests/quiz-integrity.services.test.js tests/pet.test.js",
     "test:web": "node tests/web-e2e.mjs"
   },
   "keywords": [],

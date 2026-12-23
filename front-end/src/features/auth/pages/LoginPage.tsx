@@ -1,15 +1,16 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useDispatch } from "react-redux";
 import { setUser } from "../../../store/slices/auth.slice";
 import { Button, Input } from "../../../components/ui";
-import { Eye, EyeOff, Sparkles, ShieldAlert, ArrowRight, RotateCcw } from "lucide-react";
+import { Eye, EyeOff, ShieldAlert, ArrowRight, RotateCcw } from "lucide-react";
 import { authApi } from "../../../services/api/Auth.api";
 import { useAuthForm } from "../../../hooks/useAuthForm";
 import { validateLoginForm } from "../../../validations/auth.validate";
 import { useNotification } from "../../../components/Notification";
 import { getProfile } from "../../../services/api/User.api";
 import logo from "../../../assets/images/logo_quiz.png";
+import illustration from "../../../assets/images/study-desk.svg";
 
 import { roomReturnPath } from "../../activities/roomSharing";
 
@@ -22,15 +23,7 @@ export default function LoginPage() {
 
   const navigate = useNavigate();
   const dispatch = useDispatch();
-  const { showSuccess, showError, showInfo, addNotification } = useNotification();
-
-  // Trigger welcome info toast when login page opens
-  useEffect(() => {
-    showInfo(
-      "Hệ thống InnoQuiz HUBT",
-      "Vui lòng điền email và mật khẩu sinh viên để truy cập nền tảng.",
-    );
-  }, []);
+  const { showSuccess, showError, addNotification } = useNotification();
 
   const { values, setValues, errors, handleChange, handleBlur, validate } = useAuthForm(
     { email: "", password: "" },
@@ -76,7 +69,7 @@ export default function LoginPage() {
       const role = (userObj?.role || res?.userInfo?.role || "").toUpperCase();
 
       showSuccess(
-        "🎉 Đăng nhập thành công!",
+        "Đăng nhập thành công",
         `Chào mừng ${userObj?.name || "bạn"} đã quay trở lại hệ thống.`
       );
 
@@ -133,75 +126,19 @@ export default function LoginPage() {
   return (
     <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#090D1A] flex items-center justify-center p-4 sm:p-6 lg:p-10 transition-colors">
       <div className="w-full max-w-5xl bg-white dark:bg-[#111827] rounded-[20px] border border-[#E2E8F0] dark:border-slate-800 shadow-xs overflow-hidden grid grid-cols-1 lg:grid-cols-12 transition-colors">
-        {/* Left Section (Branding Banner) */}
-        <section className="lg:col-span-5 bg-[#EEF2FF] dark:bg-[#0B0F19] p-8 sm:p-10 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-[#E2E8F0] dark:border-slate-800 relative overflow-hidden">
-          {/* Subtle decoration */}
-          <div className="absolute top-0 right-0 w-48 h-48 bg-[#7C3AED]/10 rounded-full blur-2xl pointer-events-none" />
-          <div className="absolute bottom-0 left-0 w-48 h-48 bg-[#06B6D4]/10 rounded-full blur-2xl pointer-events-none" />
-
-          <div className="relative z-10">
-            {/* Logo */}
-            <Link to="/" className="inline-flex items-center gap-3 group">
-              <div className="w-11 h-11 rounded-2xl bg-white dark:bg-[#1E293B] p-1.5 shadow-sm border border-indigo-100 dark:border-indigo-900/50 flex items-center justify-center transition-transform group-hover:scale-105">
-                <img
-                  src={logo}
-                  alt="InnoQuiz HUBT Logo"
-                  className="w-full h-full object-contain"
-                />
-              </div>
-              <div className="flex flex-col">
-                <span className="text-xl font-extrabold tracking-tight text-[#0F172A] dark:text-white leading-tight">
-                  Inno <span className="text-[#4F46E5] dark:text-indigo-400">Quiz</span>
-                </span>
-                <span className="text-[10px] uppercase font-bold tracking-widest text-[#64748B] dark:text-slate-400">
-                  HUBT Edition
-                </span>
-              </div>
-            </Link>
-
-            {/* Hero text */}
-            <div className="mt-12">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white dark:bg-indigo-950/70 text-[#4F46E5] dark:text-indigo-300 text-xs font-semibold border border-[#C7D2FE] dark:border-indigo-800/50 mb-4">
-                <Sparkles className="w-3.5 h-3.5" /> Nền tảng học tập EdTech
-              </span>
-
-              <h1 className="text-3xl font-bold text-[#0F172A] dark:text-white tracking-tight leading-tight">
-                Luyện tập trắc nghiệm <br />
-                <span className="text-[#4F46E5] dark:text-indigo-400">thông minh & hiệu quả.</span>
-              </h1>
-
-              <p className="mt-4 text-sm text-[#475569] dark:text-slate-400 leading-relaxed">
-                Truy cập hàng nghìn câu hỏi trắc nghiệm, tham gia các bài thi
-                thử và theo dõi tiến độ nâng cao điểm số.
-              </p>
-            </div>
-          </div>
-
-          {/* Stats Box */}
-          <div className="mt-6 pt-6 border-t border-[#C7D2FE]/60 dark:border-slate-800 relative z-10 grid grid-cols-3 gap-2 text-center">
-            <div className="bg-white/80 dark:bg-[#111827] backdrop-blur-xs p-3 rounded-xl border border-[#E2E8F0] dark:border-slate-800">
-              <div className="text-lg font-bold text-[#4F46E5] dark:text-indigo-400">10K+</div>
-              <div className="text-[11px] text-[#64748B] dark:text-slate-400 font-medium">
-                Câu hỏi
-              </div>
-            </div>
-            <div className="bg-white/80 dark:bg-[#111827] backdrop-blur-xs p-3 rounded-xl border border-[#E2E8F0] dark:border-slate-800">
-              <div className="text-lg font-bold text-[#7C3AED] dark:text-purple-400">500+</div>
-              <div className="text-[11px] text-[#64748B] dark:text-slate-400 font-medium">
-                Đề thi
-              </div>
-            </div>
-            <div className="bg-white/80 dark:bg-[#111827] backdrop-blur-xs p-3 rounded-xl border border-[#E2E8F0] dark:border-slate-800">
-              <div className="text-lg font-bold text-[#06B6D4] dark:text-cyan-400">24/7</div>
-              <div className="text-[11px] text-[#64748B] dark:text-slate-400 font-medium">
-                Luyện tập
-              </div>
-            </div>
+        <section className="hidden flex-col justify-between bg-linear-to-br from-[#3530a4] to-[#5146df] p-9 text-white lg:col-span-5 lg:flex">
+          <Link to="/" className="inline-flex items-center gap-3 self-start text-xl font-extrabold">
+            <img src={logo} width="40" height="40" alt="" className="rounded-xl border border-indigo-300" />Inno Quiz
+          </Link>
+          <img src={illustration} width="460" height="260" className="my-5 w-full" alt="" />
+          <div>
+            <p className="text-2xl font-bold tracking-tight">Tiếp tục ôn tập</p>
+            <p className="mt-2 text-sm leading-relaxed text-indigo-100">Mở đề đã lưu, xem lại câu sai và theo dõi tiến độ học tập của bạn.</p>
           </div>
         </section>
 
         {/* Right Section (Login Form) */}
-        <section className="lg:col-span-7 p-8 sm:p-12 flex items-center justify-center">
+        <section className="lg:col-span-7 p-5 sm:p-12 flex items-center justify-center">
           <div className="w-full max-w-md">
             {/* Mobile Brand Header */}
             <div className="lg:hidden flex items-center justify-center mb-6">
@@ -213,15 +150,15 @@ export default function LoginPage() {
                   <span className="text-lg font-black text-slate-900 dark:text-white leading-none">
                     Inno <span className="text-indigo-600 dark:text-indigo-400">Quiz</span>
                   </span>
-                  <span className="text-[9px] font-bold text-slate-400 tracking-wider uppercase">HUBT Edition</span>
+                  <span className="text-[9px] font-bold text-slate-600 dark:text-slate-300 tracking-wider uppercase">HUBT EDTECH</span>
                 </div>
               </Link>
             </div>
 
             <div className="mb-6">
-              <h2 className="text-2xl sm:text-3xl font-bold text-[#0F172A] dark:text-white tracking-tight">
+              <h1 className="text-2xl sm:text-3xl font-bold text-[#0F172A] dark:text-white tracking-tight">
                 Đăng nhập
-              </h2>
+              </h1>
               <p className="mt-2 text-[#475569] dark:text-slate-400 text-sm">
                 Nhập email và mật khẩu của bạn để đăng nhập vào hệ thống.
               </p>
@@ -233,9 +170,9 @@ export default function LoginPage() {
                 <div className="flex items-start gap-2.5">
                   <ShieldAlert className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                   <div>
-                    <h4 className="text-xs font-bold text-amber-900 dark:text-amber-200">
+                    <h2 className="text-xs font-bold text-amber-900 dark:text-amber-200">
                       Tài khoản chưa được xác minh email
-                    </h4>
+                    </h2>
                     <p className="text-xs text-amber-700 dark:text-amber-300/90 mt-0.5 leading-relaxed">
                       Bạn cần xác thực mã OTP gửi về <strong>{unverifiedEmail}</strong> để có thể đăng nhập.
                     </p>
@@ -267,11 +204,11 @@ export default function LoginPage() {
 
             <form className="space-y-4" onSubmit={handleSubmit} noValidate>
               <div>
-                <label className="block text-sm font-semibold text-[#0F172A] dark:text-slate-200 mb-1.5">
+                <label htmlFor="login-email" className="block text-sm font-semibold text-[#0F172A] dark:text-slate-200 mb-1.5">
                   Email
                 </label>
                 <Input
-                  type="email"
+                  id="login-email" autoComplete="email" type="email"
                   placeholder="you@example.com"
                   value={values.email}
                   onChange={(e) => handleChange("email", e.target.value)}
@@ -287,14 +224,14 @@ export default function LoginPage() {
 
               <div>
                 <div className="flex justify-between items-center mb-1.5">
-                  <label className="text-sm font-semibold text-[#0F172A] dark:text-slate-200">
+                  <label htmlFor="login-password" className="text-sm font-semibold text-[#0F172A] dark:text-slate-200">
                     Mật khẩu
                   </label>
                 </div>
 
                 <div className="relative">
                   <Input
-                    type={showPassword ? "text" : "password"}
+                    id="login-password" autoComplete="current-password" type={showPassword ? "text" : "password"}
                     placeholder="••••••••"
                     value={values.password}
                     onChange={(e) => handleChange("password", e.target.value)}
@@ -304,6 +241,7 @@ export default function LoginPage() {
                   />
                   <button
                     type="button"
+                    aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
                     onClick={() => setShowPassword(!showPassword)}
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-[#94A3B8] dark:text-slate-500 hover:text-[#475569] dark:hover:text-slate-300 cursor-pointer"
                   >

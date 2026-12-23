@@ -1,6 +1,7 @@
 import { StatusCodes } from "http-status-codes";
 import { prisma } from "../config/DB.js";
 import ApiError from "../utils/ApiError.js";
+import { workspaceService } from "./workspace.service.js";
 
 /**
  * Lấy danh sách sinh viên cho trang Admin Quản lý sinh viên
@@ -85,9 +86,8 @@ const getStudents = async ({ search, majorId, classId, status, page = 1, limit =
  * Admin chỉnh sửa thông tin học tập của sinh viên (ngành, gán lớp, chuyển lớp)
  */
 const updateStudentAcademicInfo = async (studentId, { majorId, classId, studentCode }) => {
-  const student = await prisma.user.findUnique({
-    where: { id: studentId },
-  });
+  const where = { id: studentId, role: { in: ["STUDENT", "USER"] } };
+  const student = await prisma.user.findUnique({ where, select: { studentCode: true, majorId: true } });
 
   if (!student) {
     throw new ApiError(StatusCodes.NOT_FOUND, "Không tìm thấy sinh viên!");
@@ -117,6 +117,7 @@ const updateStudentAcademicInfo = async (studentId, { majorId, classId, studentC
       throw new ApiError(StatusCodes.BAD_REQUEST, "Ngành học không tồn tại!");
     }
     updateData.majorId = major.id;
+    updateData.classId = null;
     targetMajorId = major.id;
   }
 
@@ -135,11 +136,12 @@ const updateStudentAcademicInfo = async (studentId, { majorId, classId, studentC
         throw new ApiError(StatusCodes.BAD_REQUEST, "Lớp học không thuộc ngành đã chọn!");
       }
       updateData.classId = academicClass.id;
+      if (!targetMajorId) updateData.majorId = academicClass.majorId;
     }
   }
 
   const updated = await prisma.user.update({
-    where: { id: studentId },
+    where,
     data: updateData,
     select: {
       id: true,
@@ -164,20 +166,14 @@ const updateStudentAcademicInfo = async (studentId, { majorId, classId, studentC
 /**
  * Admin khóa hoặc mở khóa tài khoản
  */
-const updateStudentStatus = async (studentId, status) => {
-  const cleanStatus = status?.toUpperCase();
-  if (!["ACTIVE", "BLOCKED", "INACTIVE"].includes(cleanStatus)) {
-    throw new ApiError(StatusCodes.BAD_REQUEST, "Trạng thái không hợp lệ!");
-  }
-
-  const updated = await prisma.user.update({
-    where: { id: studentId },
-    data: { status: cleanStatus },
-    select: { id: true, name: true, email: true, status: true },
-  });
-
-  return updated;
-};
+const updateStudentStatus = (actor, studentId, status, meta) =>
+  workspaceService.updateUser(
+    actor,
+    studentId,
+    { status: typeof status === "string" ? status.toUpperCase() : null },
+    meta,
+    { studentOnly: true },
+  );
 
 /**
  * Thống kê tổng quan cho Admin Dashboard

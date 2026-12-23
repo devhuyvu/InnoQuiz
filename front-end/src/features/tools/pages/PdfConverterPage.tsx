@@ -9,20 +9,18 @@ import {
   Copy,
   Check,
   FileCode2,
-  FileSpreadsheet,
+  BookOpen,
   ArrowRight,
   FileCheck,
   Loader2,
   Layers,
   HelpCircle,
-  FolderTree,
   ChevronDown,
   ChevronUp,
   AlertTriangle,
   Edit3,
   Maximize2,
   Minimize2,
-  CheckCircle2,
 } from "lucide-react";
 import {
   parseQuestionsFromText,
@@ -48,6 +46,17 @@ import { TemplateGuideModal } from "../../converter/components/TemplateGuideModa
 import { QuestionReviewModal } from "../../converter/components/QuestionReviewModal";
 import { useNotification } from "../../../components/Notification";
 import { getMediaUrl } from "../../../utils/media";
+
+const readingExample = `Đọc đoạn văn sau và trả lời câu 1–2:
+Thư viện trường mở cửa lúc 7 giờ. Sinh viên được mượn sách trong hai tuần.
+
+Câu 1. Thư viện mở cửa lúc mấy giờ?
+*A. 7 giờ
+B. 9 giờ
+
+Câu 2. Sinh viên được mượn sách bao lâu?
+A. Một tuần
+*B. Hai tuần`;
 
 export type ConverterSourceMode = "FILE" | "MANUAL_TEXT";
 export type ConverterStatus =
@@ -115,6 +124,9 @@ function converterReducer(
       return {
         ...state,
         status: "EXTRACTING",
+        result: null,
+        rawTextPreview: "",
+        sourceMode: null,
         jobId: action.jobId,
         fileName: action.fileName,
         examTitle: action.examTitle,
@@ -206,48 +218,32 @@ export const PdfConverterPage: React.FC = () => {
     };
   }, []);
 
-  // Đồng bộ rawTextInput khi tệp được đọc xong ở chế độ FILE
-  useEffect(() => {
-    if (state.sourceMode === "FILE") {
-      setRawTextInput(state.rawTextPreview);
-    }
-  }, [state.rawTextPreview, state.sourceMode]);
-
-  // Tự động mở rộng section khi có kết quả mới (ưu tiên mở phần 1 để UI phản hồi ngay tức thì, tránh đơ DOM)
-  useEffect(() => {
-    if (state.result?.sections) {
-      const expanded: Record<string, boolean> = {};
-      const totalSections = state.result.sections.length;
-      state.result.sections.forEach((s, idx) => {
-        expanded[s.tempId] = idx === 0 || totalSections <= 2;
-      });
-      setExpandedSections(expanded);
-    }
-  }, [state.result]);
-
-  const handleExpandAll = () => {
-    if (!state.result?.sections) return;
-    const expanded: Record<string, boolean> = {};
-    state.result.sections.forEach((s) => {
-      expanded[s.tempId] = true;
-    });
-    setExpandedSections(expanded);
-  };
-
-  const handleCollapseAll = () => {
-    setExpandedSections({});
+  const resetPreview = (parsed: ParseResult) => {
+    setStatusFilter("ALL");
+    setActiveView("cards");
+    setReviewInitialQuery("");
+    setExpandedSections(Object.fromEntries(
+      parsed.sections.map((s, i) => [s.tempId, i === 0 || parsed.sections.length <= 2]),
+    ));
   };
 
   const isReading = state.status === "EXTRACTING" || state.status === "PARSING";
   const parseResult = state.result;
   const fileName = state.fileName;
   const examTitle = state.examTitle;
+  const hasQuestions = Boolean(parseResult?.sections.length);
+  const showAllSections = (open: boolean) => {
+    if (!parseResult) return;
+    setExpandedSections(Object.fromEntries(parseResult.sections.map((s) => [s.tempId, open])));
+  };
 
   // Xử lý đọc tệp dùng chung cho cả input click và drag & drop
   const processFile = async (file: File) => {
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
+    cachedBlocksRef.current = [];
+    setRawTextInput("");
 
     const jobId = ++currentJobRef.current;
     const cleanTitle = file.name.replace(/\.[^/.]+$/, "").replace(/[-_]/g, " ");
@@ -297,11 +293,8 @@ export const PdfConverterPage: React.FC = () => {
 
       cachedBlocksRef.current = document.blocks;
 
-      setConversionProgress({
-        percent: 100,
-        message: "Hoàn tất nhận diện!",
-      });
-      await new Promise((r) => setTimeout(r, 180));
+      setRawTextInput(document.text);
+      resetPreview(parsed);
       setConversionProgress(null);
 
       dispatch({
@@ -313,24 +306,22 @@ export const PdfConverterPage: React.FC = () => {
         examTitle: cleanTitle,
       });
 
-      showSuccess(
-        "Tải tệp thành công",
-        `Đã bóc tách thành công ${parsed.sections.length} phần (${parsed.totalParsed} câu hỏi)!`,
-      );
+      if (parsed.success) {
+        showSuccess("Đã đọc đề thi", `Đã nhận diện ${parsed.totalParsed} câu hỏi trong ${parsed.sections.length} phần.`);
+      }
     } catch (err: unknown) {
       if (controller.signal.aborted) return;
-      const apiError = err as { message?: string };
-      console.error("Lỗi đọc tệp:", err);
+      const message = err instanceof Error && err.name === "PasswordException"
+        ? "PDF có mật khẩu. Hãy mở khóa tệp trước khi tải lên."
+        : err instanceof Error && err.name === "InvalidPDFException"
+          ? "Tệp PDF không hợp lệ. Hãy kiểm tra tệp hoặc xuất lại từ tài liệu gốc."
+          : err instanceof Error ? err.message : "Không đọc được tệp. Hãy thử chọn tệp khác.";
       setConversionProgress(null);
       dispatch({
         type: "PARSE_FAILED",
         jobId,
-        errorMessage: apiError.message || "Lỗi đọc tệp",
+        errorMessage: message,
       });
-      showError(
-        "Lỗi đọc tệp",
-        `Không thể đọc tệp ${file.name}: ${apiError.message || "Lỗi tệp"}`,
-      );
     }
   };
 
@@ -367,8 +358,8 @@ export const PdfConverterPage: React.FC = () => {
   };
 
   // Nút phân tích cú pháp thủ công (chế độ MANUAL_TEXT)
-  const handleConvert = () => {
-    if (!rawTextInput.trim()) {
+  const handleConvert = (text = rawTextInput) => {
+    if (!text.trim()) {
       showWarning(
         "Chưa có nội dung",
         "Vui lòng dán nội dung hoặc tải lên tệp PDF trước khi chuyển đổi.",
@@ -388,25 +379,32 @@ export const PdfConverterPage: React.FC = () => {
         ? cachedBlocksRef.current
         : state.result?.blocks || [];
     const parsed = converterResultToParseResult(
-      convertText(rawTextInput, state.examTitle, availableBlocks),
+      convertText(text, state.examTitle, availableBlocks),
     );
     if (parsed.blocks && parsed.blocks.length > 0) {
       cachedBlocksRef.current = parsed.blocks;
     }
+    resetPreview(parsed);
     dispatch({
       type: "MANUAL_PARSED",
       jobId,
       result: parsed,
-      rawTextPreview: rawTextInput,
+      rawTextPreview: text,
       examTitle: state.examTitle,
     });
   };
 
   // Sao chép văn bản chuẩn A B C D
-  const handleCopyText = () => {
+  const handleCopyText = async () => {
     if (!parseResult || parseResult.sections.length === 0) return;
     const formatted = formatQuestionsToStandardText(parseResult.sections);
-    navigator.clipboard.writeText(formatted);
+    try {
+      await navigator.clipboard.writeText(formatted);
+    } catch {
+      setActiveView("text");
+      showWarning("Chưa sao chép được", "Hãy chọn và sao chép nội dung trong ô văn bản.");
+      return;
+    }
     setCopied(true);
     showSuccess(
       "Đã sao chép",
@@ -448,15 +446,16 @@ export const PdfConverterPage: React.FC = () => {
   ): NormalizedResult | undefined => {
     if (!oldNormalized) return undefined;
 
-    const updatedSections = oldNormalized.sections.map(
+    const updatedSections = oldNormalized.sections.filter(
+      (sec) => sections.some((s) => s.tempId === sec.tempId),
+    ).map(
       (sec: NormalizedSection) => {
         const matchingSec = sections.find((s) => s.tempId === sec.tempId);
         if (!matchingSec) return sec;
 
-        const updatedQuestions = sec.questions.map((nq: NormalizedQuestion) => {
-          const matchingQ = matchingSec.questions.find(
-            (q) => q.tempId === nq.tempId,
-          );
+        const remaining = new Map(matchingSec.questions.map((q) => [q.tempId, q]));
+        const updatedQuestions = sec.questions.filter((q) => remaining.has(q.tempId)).map((nq: NormalizedQuestion) => {
+          const matchingQ = remaining.get(nq.tempId);
           if (!matchingQ) return nq;
 
           const hasCorrect = matchingQ.answers.some((a) => a.isCorrect);
@@ -466,30 +465,17 @@ export const PdfConverterPage: React.FC = () => {
             (matchingQ.media && matchingQ.media.length > 0);
           const hasSufficient = matchingQ.answers.length >= 2;
 
-          let parseStatus = nq.parseStatus;
-          let status = nq.status;
-          let answerStatus = nq.answerStatus;
-
-          if (!hasContent) {
-            parseStatus = "INVALID";
-            status = "INVALID";
-          } else if (!hasSufficient) {
-            parseStatus = "NEEDS_REVIEW";
-            status = "NEEDS_REVIEW";
-          } else {
-            parseStatus = "VALID";
-            status = "VALID";
-          }
-
-          if (hasCorrect) {
-            answerStatus = "DETECTED";
-          } else {
-            answerStatus = "MISSING";
-          }
+          const status: NormalizedQuestion["status"] = !hasContent
+            ? "INVALID"
+            : !hasSufficient || matchingQ.answers.length > 4 ? "NEEDS_REVIEW" : "VALID";
+          const answerStatus: NormalizedQuestion["answerStatus"] = hasCorrect ? "DETECTED" : "MISSING";
 
           return {
             ...nq,
+            order: matchingQ.order,
             content: matchingQ.content,
+            contentSegments: matchingQ.contentSegments,
+            correctOptionIds: matchingQ.answers.filter((a) => a.isCorrect && a.id).map((a) => a.id!),
             options: matchingQ.answers.map((ans, idx) => {
               const oldOpt = nq.options[idx];
               return {
@@ -501,7 +487,7 @@ export const PdfConverterPage: React.FC = () => {
               };
             }),
             status,
-            parseStatus,
+            parseStatus: status,
             answerStatus,
             answerDetected: hasCorrect,
           };
@@ -518,9 +504,7 @@ export const PdfConverterPage: React.FC = () => {
       (s: NormalizedSection) => s.questions,
     );
     const validQuestions = allQuestions.filter(
-      (q: NormalizedQuestion) =>
-        (q.status === "VALID" || q.parseStatus === "VALID") &&
-        q.answerStatus === "DETECTED",
+      (q: NormalizedQuestion) => q.status === "VALID",
     ).length;
     const waitingAnswerQuestions = allQuestions.filter(
       (q: NormalizedQuestion) =>
@@ -541,6 +525,7 @@ export const PdfConverterPage: React.FC = () => {
       sections: updatedSections,
       statistics: {
         ...oldNormalized.statistics,
+        totalSections: updatedSections.length,
         totalQuestions: allQuestions.length,
         validQuestions,
         waitingAnswerQuestions,
@@ -564,6 +549,7 @@ export const PdfConverterPage: React.FC = () => {
       jobId: currentJobRef.current,
       result: {
         ...parseResult,
+        totalParsed: newSections.reduce((sum, s) => sum + s.questions.length, 0),
         sections: newSections,
         questions: newSections.flatMap((s) => s.questions),
         normalized: syncedNormalized,
@@ -712,7 +698,7 @@ export const PdfConverterPage: React.FC = () => {
       ...sec,
       questions: sec.questions.map((q) => {
         if (q.tempId !== questionTempId) return q;
-        return { ...q, content };
+        return { ...q, content, contentSegments: undefined };
       }),
     }));
     updateParsedSections(updatedSections);
@@ -891,94 +877,48 @@ export const PdfConverterPage: React.FC = () => {
   };
 
   const optionLabels = ["A", "B", "C", "D", "E", "F", "G", "H"];
+  const stats = parseResult?.normalized?.statistics;
+  const waiting = stats?.waitingAnswerQuestions ?? 0;
+  const filters = [
+    { id: "READY", label: "Sẵn sàng", count: (stats?.validQuestions ?? 0) - waiting, color: "bg-emerald-500" },
+    { id: "WAITING", label: "Chờ đáp án", count: waiting, color: "bg-amber-500" },
+    { id: "NEEDS_REVIEW", label: "Cần kiểm tra", count: stats?.needsReviewQuestions, color: "bg-orange-500" },
+    { id: "INVALID", label: "Không hợp lệ", count: stats?.invalidQuestions, color: "bg-rose-500" },
+  ] as const;
+  const views = [
+    { id: "cards", label: "Câu hỏi", icon: Layers },
+    { id: "text", label: "Văn bản", icon: FileText },
+    { id: "json", label: "JSON", icon: FileCode2 },
+  ] as const;
 
   return (
     <DashboardLayout>
-      <div className="min-h-screen pb-20 max-w-[1560px] mx-auto px-4 sm:px-6 lg:px-8 space-y-6 pt-2">
-        {/* Page Header: Tinh gọn, chuyên nghiệp, Content-First theo chuẩn HUBT EdTech */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
+      <div className="mx-auto max-w-[1480px] space-y-6 px-4 sm:px-6 lg:px-8">
+        <header className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">
-              <span>Công cụ học tập</span>
-              <span>/</span>
-              <span className="text-indigo-600 dark:text-indigo-400 font-bold">
-                Chuyển đổi đề thi
-              </span>
-            </div>
-            <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight">
-              Chuyển đổi đề thi PDF & Word sang trắc nghiệm
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+              Chuyển đổi đề thi
             </h1>
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-2xl leading-relaxed">
-              Tự động nhận diện cấu trúc phân chia Phần (
-              <code className="font-mono text-indigo-600 dark:text-indigo-400 font-bold">
-                PHẦN 1
-              </code>
-              ,{" "}
-              <code className="font-mono text-indigo-600 dark:text-indigo-400 font-bold">
-                PHẦN 2
-              </code>
-              ), đánh số câu hỏi độc lập và xuất sang InnoQuiz.
+            <p className="mt-1 text-sm leading-6 text-slate-600 dark:text-slate-300">
+              Nhập đề từ PDF, Word hoặc văn bản. Kiểm tra câu hỏi và đáp án trước khi tạo đề.
             </p>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setShowTemplateGuide(true)}
-              className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700/60 text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 transition-all cursor-pointer shadow-2xs"
-            >
-              <Download className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-              <span>Tải file mẫu Word</span>
-            </button>
-          </div>
-        </div>
+          <button type="button" onClick={() => setShowTemplateGuide(true)} className="btn-outline">
+            <HelpCircle className="size-4 text-indigo-600 dark:text-indigo-300" />
+            Hướng dẫn và đề mẫu
+          </button>
+        </header>
 
-        {/* Banner khi đang ở chế độ xem toàn màn hình (thu gọn bảng tải lên) */}
-        {isUploadPanelCollapsed && (
-          <div className="px-4 py-2.5 rounded-2xl bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200/80 dark:border-indigo-900/50 flex items-center justify-between text-xs transition-all">
-            <div className="flex items-center gap-2 text-indigo-900 dark:text-indigo-200 font-semibold">
-              <FileCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
-              <span>Đang mở rộng toàn khung hình để xem và chỉnh sửa cấu trúc đề thi thoải mái nhất.</span>
-              {fileName && <span className="text-slate-500 dark:text-slate-400 font-normal">({fileName})</span>}
-            </div>
-            <button
-              type="button"
-              onClick={() => setIsUploadPanelCollapsed(false)}
-              className="text-indigo-600 dark:text-indigo-400 font-bold hover:underline cursor-pointer flex items-center gap-1 shrink-0 ml-2"
-            >
-              <span>Hiện lại bảng tải lên</span>
-              <ChevronDown className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
-
-        {/* 2 Cột: Khu vực nhập liệu & Bảng điều khiển */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* CỘT TRÁI: Nhập tệp / Dán văn bản */}
-          {!isUploadPanelCollapsed && (
-            <div className="lg:col-span-4 xl:col-span-3 space-y-5">
-            <div className="p-5 rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
-              <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
-                <div className="flex items-center gap-2">
-                  <FileText className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                    1. Nhập nguồn đề thi
-                  </h2>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowTemplateGuide(true)}
-                  className="text-xs text-indigo-600 dark:text-indigo-400 font-bold hover:underline cursor-pointer"
-                >
-                  Tải file mẫu
-                </button>
-              </div>
-
+        <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
+          <div className={`min-w-0 lg:col-span-4 ${isUploadPanelCollapsed ? "lg:hidden" : ""}`}>
+            <div className="card space-y-4 p-4 sm:p-5">
+              <h2 className="text-base font-bold">1. Tài liệu gốc</h2>
               {/* Upload Zone with Drag & Drop & Real-time Progress */}
               <label
                 onDragOver={handleDragOver}
                 onDragLeave={handleDragLeave}
                 onDrop={handleDrop}
-                className={`border-2 border-dashed rounded-2xl p-5 flex flex-col items-center justify-center gap-2 cursor-pointer transition-all text-center select-none ${
+                className={`focus-within:ring-2 focus-within:ring-indigo-500 focus-within:ring-offset-2 border-2 border-dashed rounded-2xl p-5 flex flex-col items-center justify-center gap-2 cursor-pointer transition-all text-center select-none ${
                   isDragging
                     ? "border-indigo-500 bg-indigo-100/70 dark:bg-indigo-900/40 ring-4 ring-indigo-200 dark:ring-indigo-900/50 scale-[1.01]"
                     : isReading
@@ -987,7 +927,7 @@ export const PdfConverterPage: React.FC = () => {
                 }`}
               >
                 {isReading ? (
-                  <div className="w-full max-w-xs space-y-2.5 py-1">
+                  <div role="status" className="w-full max-w-xs space-y-2.5 py-1">
                     <div className="flex items-center justify-between text-xs font-bold">
                       <span className="text-indigo-600 dark:text-indigo-400 flex items-center gap-1.5 truncate">
                         <Loader2 className="w-4 h-4 animate-spin shrink-0 text-indigo-600" />
@@ -1008,7 +948,7 @@ export const PdfConverterPage: React.FC = () => {
                       />
                     </div>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 text-center font-medium">
-                      Đang xử lý trơn tru trên trình duyệt...
+                      Đang đọc tài liệu trên trình duyệt…
                     </p>
                   </div>
                 ) : (
@@ -1017,239 +957,131 @@ export const PdfConverterPage: React.FC = () => {
                     <div>
                       <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
                         {isDragging
-                          ? "Thả tệp vào đây ngay..."
-                          : "Tải lên tệp PDF hoặc Word (.docx)"}
+                          ? "Thả tệp vào đây"
+                          : "Chọn tệp hoặc kéo thả vào đây"}
                       </p>
                       <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                        Kéo thả hoặc bấm để chọn tệp .pdf, .docx, .txt
+                        PDF, DOCX, TXT hoặc JSON
                       </p>
                     </div>
                   </>
                 )}
                 <input
                   type="file"
-                  accept=".pdf,.docx,.txt"
+                  accept=".pdf,.docx,.txt,.json"
+                  aria-label="Chọn tệp đề thi"
                   onChange={handleFileUpload}
                   disabled={isReading}
-                  className="hidden"
+                  className="sr-only"
                 />
               </label>
 
-              {fileName && (
-                <div className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 flex items-center justify-between text-xs">
-                  <div className="flex items-center gap-2 truncate text-slate-800 dark:text-slate-200 font-semibold">
-                    <FileCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                    <span className="truncate">{fileName}</span>
-                  </div>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 border border-indigo-200/60 dark:border-indigo-800/60 shrink-0">
-                    Đã tải
-                  </span>
-                </div>
+              {fileName && !isReading && state.status !== "ERROR" && (
+                <p className="flex min-w-0 items-center gap-2 text-sm text-slate-700 dark:text-slate-200">
+                  <FileCheck className="size-4 shrink-0 text-indigo-600 dark:text-indigo-300" />
+                  <span className="truncate" title={fileName}>{fileName}</span>
+                </p>
               )}
-
-              {/* Tên đề thi */}
+              {state.errorMessage && (
+                <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800 dark:bg-rose-950 dark:text-rose-200">
+                  {state.errorMessage}
+                </p>
+              )}
               <div>
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  Tiêu đề đề thi
-                </label>
+                <label htmlFor="exam-title" className="form-label">Tên đề thi</label>
                 <input
-                  type="text"
+                  id="exam-title"
                   value={examTitle}
-                  onChange={(e) =>
-                    dispatch({ type: "SET_TITLE", examTitle: e.target.value })
-                  }
-                  placeholder="Nhập tiêu đề bài thi..."
-                  className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs font-semibold text-slate-900 dark:text-white focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all"
+                  onChange={(e) => dispatch({ type: "SET_TITLE", examTitle: e.target.value })}
+                  disabled={isReading}
+                  className="form-input mt-1.5"
                 />
               </div>
-
-              {/* Textarea nhập thô */}
               <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                    Hoặc dán văn bản thô
-                  </label>
-                  <span className="text-[11px] text-slate-400">
-                    {rawTextInput.length > 0
-                      ? `${rawTextInput.length} ký tự`
-                      : "Trống"}
-                  </span>
+                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1">
+                  <label htmlFor="exam-source" className="form-label">Văn bản gốc</label>
+                  <span className="text-xs text-slate-600 dark:text-slate-300">{rawTextInput.length} ký tự</span>
                 </div>
                 <textarea
-                  rows={9}
+                  id="exam-source"
+                  rows={8}
+                  disabled={isReading}
                   value={rawTextInput}
                   onChange={(e) => setRawTextInput(e.target.value)}
-                  placeholder="Dán nội dung với PHẦN 1, PHẦN 2 hoặc câu hỏi A B C D tại đây..."
-                  className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-slate-100 font-mono text-[11px] leading-relaxed focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all resize-y"
+                  placeholder="Dán đề vào đây hoặc sửa nội dung trích xuất từ tệp…"
+                  className="form-textarea leading-6"
                 />
               </div>
-
-              {/* Convert Button */}
+              {parseResult && !hasQuestions && (
+                <div role="status" className="space-y-1 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
+                  <h3 className="font-bold">Chưa tìm thấy câu hỏi</h3>
+                  <p>{parseResult.errors[0] || "Hãy kiểm tra nội dung gốc hoặc thử đề mẫu."}</p>
+                </div>
+              )}
               <button
                 type="button"
-                onClick={handleConvert}
+                onClick={() => handleConvert()}
                 disabled={isReading || !rawTextInput.trim()}
-                className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 shadow-sm transition-transform active:scale-98 cursor-pointer"
+                className="btn-primary min-h-11 w-full"
               >
-                <Sparkles className="w-4 h-4" />
-                <span>Chuyển đổi & Nhận diện</span>
+                <Sparkles className="size-4" />
+                Chuyển đổi văn bản
               </button>
             </div>
+          </div>
 
-            {/* Hướng dẫn ngắn */}
-            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800 text-xs space-y-2 text-slate-600 dark:text-slate-400">
-              <div className="flex items-center gap-1.5 font-bold text-slate-800 dark:text-slate-200">
-                <HelpCircle className="w-3.5 h-3.5 text-indigo-500" />
-                <span>Quy tắc chia phần thông minh:</span>
-              </div>
-              <ul className="list-disc list-inside space-y-1 text-[11px] text-slate-500 dark:text-slate-400">
-                <li>
-                  Nhận diện tự động <code className="font-mono">PHẦN 1</code>,{" "}
-                  <code className="font-mono">PHẦN 2</code>,{" "}
-                  <code className="font-mono">Phần I</code>,{" "}
-                  <code className="font-mono">PART 1</code>.
-                </li>
-                <li>
-                  Mỗi phần tự động đánh số lại từ <strong>Câu 1</strong> (không
-                  nối số 51, 52 từ phần trước).
-                </li>
-                <li>
-                  Hỗ trợ đáp án dấu sao{" "}
-                  <code className="font-mono text-rose-500 font-bold">*</code>{" "}
-                  và chuẩn <code className="font-mono">TA(1,1)</code>.
-                </li>
-              </ul>
-            </div>
-            </div>
-          )}
-
-          {/* CỘT PHẢI: Kết quả bóc tách cấu trúc đề thi */}
-          <div className={`${isUploadPanelCollapsed ? "lg:col-span-12" : "lg:col-span-8 xl:col-span-9"} space-y-6 transition-all`}>
-            <div className="p-6 sm:p-8 rounded-3xl bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 shadow-sm space-y-6">
-              {/* Header Kết quả: Rõ ràng, to đẹp, hiện đại và thoáng đãng */}
-              <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-5 border-b border-slate-100 dark:border-slate-800">
-                <div className="flex items-center gap-3.5">
-                  <div className="w-12 h-12 rounded-2xl bg-indigo-50 dark:bg-indigo-950/70 text-[#4F46E5] dark:text-indigo-400 flex items-center justify-center font-bold shrink-0 shadow-sm border border-indigo-100/80 dark:border-indigo-900/50">
-                    <FolderTree className="w-6 h-6" />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2.5 flex-wrap">
-                      <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight">
-                        2. Kết quả bóc tách cấu trúc
-                      </h2>
-                      {parseResult && (
-                        <div className="flex items-center gap-2">
-                          <span className="px-3 py-1 rounded-xl text-xs font-extrabold bg-indigo-50 dark:bg-indigo-950/80 text-[#4F46E5] dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800 flex items-center gap-1.5 shadow-2xs">
-                            <Layers className="w-3.5 h-3.5" />
-                            {parseResult.sections.length} phần thi
-                          </span>
-                          <span className="px-3 py-1 rounded-xl text-xs font-extrabold bg-emerald-50 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800 flex items-center gap-1.5 shadow-2xs">
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            {parseResult.totalParsed} câu hỏi
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                    <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-                      Kiểm tra cấu trúc phân chia từng phần, xem trước nội dung và chuyển thẳng vào phòng thi InnoQuiz.
+          <div className={`min-w-0 ${isUploadPanelCollapsed ? "lg:col-span-12" : "lg:col-span-8"}`}>
+            <div className="card space-y-4 p-3 sm:p-5">
+              <header className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-base font-bold">2. Xem trước đề thi</h2>
+                  {hasQuestions && parseResult && (
+                    <p role="status" className="text-sm font-semibold text-indigo-700 dark:text-indigo-300">
+                      {parseResult.sections.length} phần · {parseResult.totalParsed} câu hỏi
                     </p>
-                  </div>
-                </div>
-
-                {/* Các nút tiện ích góc phải header: Mở rộng / Thu nhỏ & Mở tất cả / Thu gọn */}
-                <div className="flex items-center gap-2.5 self-start md:self-center shrink-0">
-                  {parseResult && parseResult.sections.length > 1 && (
-                    <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700 text-xs font-bold text-slate-600 dark:text-slate-300">
-                      <button
-                        type="button"
-                        onClick={handleExpandAll}
-                        className="px-2.5 py-1 rounded-lg hover:bg-white dark:hover:bg-slate-700 hover:text-indigo-600 transition-all cursor-pointer"
-                      >
-                        Mở tất cả
-                      </button>
-                      <span className="text-slate-300 dark:text-slate-600">•</span>
-                      <button
-                        type="button"
-                        onClick={handleCollapseAll}
-                        className="px-2.5 py-1 rounded-lg hover:bg-white dark:hover:bg-slate-700 hover:text-indigo-600 transition-all cursor-pointer"
-                      >
-                        Thu gọn
-                      </button>
-                    </div>
                   )}
-
-                  {/* Nút Phóng to / Thu nhỏ layout */}
+                </div>
+                {(hasQuestions || isUploadPanelCollapsed) && (
                   <button
                     type="button"
                     onClick={() => setIsUploadPanelCollapsed(!isUploadPanelCollapsed)}
-                    className="hidden lg:flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 transition-all cursor-pointer shadow-2xs"
-                    title={isUploadPanelCollapsed ? "Hiện lại bảng tải lên" : "Mở rộng toàn màn hình"}
+                    className="btn-outline hidden lg:inline-flex"
                   >
-                    {isUploadPanelCollapsed ? (
-                      <>
-                        <Minimize2 className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-                        <span>Thu nhỏ</span>
-                      </>
-                    ) : (
-                      <>
-                        <Maximize2 className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-                        <span>Mở rộng</span>
-                      </>
-                    )}
+                    {isUploadPanelCollapsed
+                      ? <><Minimize2 className="size-4" /> Hiện tài liệu gốc</>
+                      : <><Maximize2 className="size-4" /> Mở rộng</>}
                   </button>
+                )}
+              </header>
+              {hasQuestions && (
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="inline-flex max-w-full rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
+                    {views.map(({ id, label, icon: Icon }) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => setActiveView(id)}
+                        aria-pressed={activeView === id}
+                        className={`flex cursor-pointer items-center gap-1.5 rounded-lg px-2 py-2 text-xs font-semibold sm:px-4 sm:text-sm ${activeView === id
+                          ? "bg-white text-indigo-700 shadow-xs dark:bg-slate-950 dark:text-indigo-300"
+                          : "text-slate-600 dark:text-slate-300"}`}
+                      >
+                        <Icon className="hidden size-4 sm:block" />{label}
+                      </button>
+                    ))}
+                  </div>
+                  {activeView === "cards" && parseResult && parseResult.sections.length > 1 && (
+                    <div className="flex gap-3 text-xs font-semibold text-indigo-700 dark:text-indigo-300">
+                      <button type="button" className="min-h-9 cursor-pointer" onClick={() => showAllSections(true)}>Mở tất cả</button>
+                      <button type="button" className="min-h-9 cursor-pointer" onClick={() => showAllSections(false)}>Thu gọn</button>
+                    </div>
+                  )}
                 </div>
-              </div>
-
-              {/* Chế độ xem: Segmented Control to đẹp & nổi bật */}
-              <div className="flex items-center justify-between gap-3 flex-wrap">
-                <div className="inline-flex items-center p-1.5 rounded-2xl bg-slate-100/90 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/60 shadow-2xs">
-                  <button
-                    type="button"
-                    onClick={() => setActiveView("cards")}
-                    className={`px-4 sm:px-5 py-2 sm:py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer flex items-center gap-2 ${
-                      activeView === "cards"
-                        ? "bg-white dark:bg-[#111827] text-[#4F46E5] dark:text-indigo-400 shadow-sm"
-                        : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
-                    }`}
-                  >
-                    <Layers className="w-4 h-4" />
-                    <span>Xem theo Phần</span>
-                    {parseResult && (
-                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/80 text-[#4F46E5] dark:text-indigo-300 font-black">
-                        {parseResult.sections.length}
-                      </span>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveView("text")}
-                    className={`px-4 sm:px-5 py-2 sm:py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer flex items-center gap-2 ${
-                      activeView === "text"
-                        ? "bg-white dark:bg-[#111827] text-[#4F46E5] dark:text-indigo-400 shadow-sm"
-                        : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
-                    }`}
-                  >
-                    <FileText className="w-4 h-4" />
-                    <span>Văn bản A B C D</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveView("json")}
-                    className={`px-4 sm:px-5 py-2 sm:py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer flex items-center gap-2 ${
-                      activeView === "json"
-                        ? "bg-white dark:bg-[#111827] text-[#4F46E5] dark:text-indigo-400 shadow-sm"
-                        : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
-                    }`}
-                  >
-                    <FileCode2 className="w-4 h-4" />
-                    <span>JSON Sections</span>
-                  </button>
-                </div>
-              </div>
+              )}
 
               {/* Action Toolbar: Cấu trúc 2 nhóm rõ ràng, nút bấm to rõ, không bị rớt dòng đơn độc */}
               {parseResult && parseResult.sections.length > 0 && (
-                <div className="p-3.5 sm:p-4 rounded-2xl bg-slate-50/90 dark:bg-slate-900/60 border border-slate-200/90 dark:border-slate-800 flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-3.5 shadow-2xs">
+                <div className="p-3.5 sm:p-4 rounded-2xl bg-slate-50/90 dark:bg-slate-900/60 border border-slate-200/90 dark:border-slate-800 flex flex-col flex-wrap 2xl:flex-row items-stretch 2xl:items-center justify-between gap-3.5 shadow-2xs">
                   {/* Nhóm Xuất & Sao chép (Trái) */}
                   <div className="flex items-center gap-2 flex-wrap">
                     <button
@@ -1263,7 +1095,7 @@ export const PdfConverterPage: React.FC = () => {
                       ) : (
                         <Download className="w-4 h-4 text-slate-500 dark:text-slate-400" />
                       )}
-                      <span>Tải Word (.docx)</span>
+                      <span>Tải Word</span>
                     </button>
 
                     <button
@@ -1290,18 +1122,18 @@ export const PdfConverterPage: React.FC = () => {
                       ) : (
                         <>
                           <Copy className="w-4 h-4 text-slate-500 dark:text-slate-400" />
-                          <span>Sao chép text</span>
+                          <span>Sao chép</span>
                         </>
                       )}
                     </button>
                   </div>
 
                   {/* Nhóm Hành động chính (Phải): Kiểm tra & Sửa + Đưa vào Tạo đề thi */}
-                  <div className="flex items-center gap-2.5 flex-wrap sm:flex-nowrap justify-end pt-2 xl:pt-0 border-t xl:border-t-0 border-slate-200/70 dark:border-slate-800">
+                  <div className="flex items-center gap-2.5 flex-wrap justify-start pt-2 2xl:pt-0 border-t 2xl:border-t-0 border-slate-200/70 dark:border-slate-800">
                     {unresolvedQuestionsCount > 0 && (
                       <button
                         type="button"
-                        onClick={() => setIsReviewModalOpen(true)}
+                        onClick={() => { setReviewInitialQuery(""); setIsReviewModalOpen(true); }}
                         className="h-10 sm:h-11 px-4 rounded-xl border border-amber-300 dark:border-amber-800/80 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 text-amber-800 dark:text-amber-300 text-xs sm:text-sm font-bold flex items-center gap-2 transition-all cursor-pointer shadow-2xs shrink-0"
                         title="Xem và sửa các câu chờ chọn đáp án hoặc cần kiểm tra"
                       >
@@ -1327,123 +1159,23 @@ export const PdfConverterPage: React.FC = () => {
                 </div>
               )}
 
-              {/* 4 Hộp Thống kê Trạng thái: Lớn hơn, rõ ràng và thẩm mỹ */}
-              {parseResult?.normalized && (
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                  {/* Thẻ 1: Sẵn sàng */}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setStatusFilter(
-                        statusFilter === "READY" ? "ALL" : "READY",
-                      )
-                    }
-                    className={`rounded-2xl border p-4 text-left transition-all cursor-pointer ${
-                      statusFilter === "READY"
-                        ? "ring-2 ring-indigo-500 border-indigo-500 bg-white dark:bg-slate-800 shadow-sm"
-                        : "border-slate-200 dark:border-slate-800 bg-slate-50/70 hover:bg-slate-100/70 dark:bg-slate-900/50 dark:hover:bg-slate-800/60"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between mb-1.5">
-                      <span className="text-xs font-bold text-slate-600 dark:text-slate-300">
-                        Sẵn sàng
+              {stats && hasQuestions && activeView === "cards" && (
+                <div className="grid grid-cols-2 gap-2 xl:grid-cols-4">
+                  {filters.map(({ id, label, count, color }) => (
+                    <button
+                      key={id}
+                      type="button"
+                      aria-pressed={statusFilter === id}
+                      disabled={!count && statusFilter !== id}
+                      onClick={() => setStatusFilter(statusFilter === id ? "ALL" : id)}
+                      className="flex min-h-11 cursor-pointer flex-wrap items-center justify-between gap-1 rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium hover:border-indigo-400 disabled:cursor-default aria-pressed:border-indigo-500 aria-pressed:bg-indigo-50 dark:border-slate-700 dark:aria-pressed:bg-indigo-950"
+                    >
+                      <span className="flex items-center gap-1.5">
+                        <span className={`size-2 rounded-full ${color}`} />{label}
                       </span>
-                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shadow-xs" />
-                    </div>
-                    <div className="text-2xl font-black text-slate-900 dark:text-white">
-                      {parseResult.normalized.statistics.validQuestions}
-                    </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                      Đủ câu hỏi và đáp án đúng
-                    </div>
-                  </button>
-
-                  {/* Thẻ 2: Chờ chọn đáp án */}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setStatusFilter(
-                        statusFilter === "WAITING" ? "ALL" : "WAITING",
-                      )
-                    }
-                    className={`rounded-2xl border p-4 text-left transition-all cursor-pointer ${
-                      statusFilter === "WAITING"
-                        ? "ring-2 ring-indigo-500 border-indigo-500 bg-white dark:bg-slate-800 shadow-sm"
-                        : "border-slate-200 dark:border-slate-800 bg-slate-50/70 hover:bg-slate-100/70 dark:bg-slate-900/50 dark:hover:bg-slate-800/60"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between mb-1.5">
-                      <span className="text-xs font-bold text-slate-600 dark:text-slate-300">
-                        Chờ chọn đáp án
-                      </span>
-                      <span className="w-2.5 h-2.5 rounded-full bg-amber-500 shadow-xs" />
-                    </div>
-                    <div className="text-2xl font-black text-slate-900 dark:text-white">
-                      {parseResult.normalized.statistics
-                        .waitingAnswerQuestions ?? 0}
-                    </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                      Chưa đánh dấu đáp án đúng
-                    </div>
-                  </button>
-
-                  {/* Thẻ 3: Cần kiểm tra */}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setStatusFilter(
-                        statusFilter === "NEEDS_REVIEW"
-                          ? "ALL"
-                          : "NEEDS_REVIEW",
-                      )
-                    }
-                    className={`rounded-2xl border p-4 text-left transition-all cursor-pointer ${
-                      statusFilter === "NEEDS_REVIEW"
-                        ? "ring-2 ring-indigo-500 border-indigo-500 bg-white dark:bg-slate-800 shadow-sm"
-                        : "border-slate-200 dark:border-slate-800 bg-slate-50/70 hover:bg-slate-100/70 dark:bg-slate-900/50 dark:hover:bg-slate-800/60"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between mb-1.5">
-                      <span className="text-xs font-bold text-slate-600 dark:text-slate-300">
-                        Cần kiểm tra
-                      </span>
-                      <span className="w-2.5 h-2.5 rounded-full bg-orange-500 shadow-xs" />
-                    </div>
-                    <div className="text-2xl font-black text-slate-900 dark:text-white">
-                      {parseResult.normalized.statistics.needsReviewQuestions}
-                    </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                      Cần xem xét cấu trúc câu
-                    </div>
-                  </button>
-
-                  {/* Thẻ 4: Không hợp lệ */}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setStatusFilter(
-                        statusFilter === "INVALID" ? "ALL" : "INVALID",
-                      )
-                    }
-                    className={`rounded-2xl border p-4 text-left transition-all cursor-pointer ${
-                      statusFilter === "INVALID"
-                        ? "ring-2 ring-indigo-500 border-indigo-500 bg-white dark:bg-slate-800 shadow-sm"
-                        : "border-slate-200 dark:border-slate-800 bg-slate-50/70 hover:bg-slate-100/70 dark:bg-slate-900/50 dark:hover:bg-slate-800/60"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between mb-1.5">
-                      <span className="text-xs font-bold text-slate-600 dark:text-slate-300">
-                        Không hợp lệ
-                      </span>
-                      <span className="w-2.5 h-2.5 rounded-full bg-rose-500 shadow-xs" />
-                    </div>
-                    <div className="text-2xl font-black text-slate-900 dark:text-white">
-                      {parseResult.normalized.statistics.invalidQuestions}
-                    </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                      Thiếu nội dung câu hỏi
-                    </div>
-                  </button>
+                      <strong className="text-sm tabular-nums">{count}</strong>
+                    </button>
+                  ))}
                 </div>
               )}
 
@@ -1483,7 +1215,7 @@ export const PdfConverterPage: React.FC = () => {
                   </div>
                 )}
 
-              {parseResult?.normalized &&
+              {hasQuestions && parseResult?.normalized &&
                 parseResult.normalized.warnings.length > 0 && (
                   <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-900 dark:border-amber-900/70 dark:bg-amber-950/30 dark:text-amber-100">
                     <div className="mb-1 font-bold">Lưu ý cần kiểm tra</div>
@@ -1539,15 +1271,23 @@ export const PdfConverterPage: React.FC = () => {
               {activeView === "cards" && (
                 <div className="space-y-4 max-h-[750px] overflow-y-auto pr-1 sm:pr-2">
                   {!parseResult || parseResult.sections.length === 0 ? (
-                    <div className="py-16 text-center text-slate-400 dark:text-slate-500 space-y-2">
-                      <Layers className="w-12 h-12 mx-auto opacity-40 text-indigo-400" />
-                      <p className="text-sm font-semibold">
-                        Chưa có kết quả chuyển đổi.
+                    <div className="space-y-4 rounded-xl bg-slate-50 p-4 sm:p-6 dark:bg-slate-900">
+                      <h3 className="flex items-center gap-2 font-semibold text-indigo-700 dark:text-indigo-300">
+                        <BookOpen className="size-5" /> Đề có đoạn đọc chung
+                      </h3>
+                      <p className="text-sm leading-6 text-slate-600 dark:text-slate-300">
+                        Ghi phạm vi câu hỏi trước đoạn văn như ví dụ dưới đây. Mỗi câu sẽ giữ đoạn đọc khi đảo thứ tự.
+                        Đặt dấu <strong>*</strong> trước đáp án đúng hoặc chọn đáp án sau khi nhập.
                       </p>
-                      <p className="text-xs">
-                        Hãy tải lên tệp PDF/Word hoặc nhấn "Tải file mẫu" ở cột bên
-                        trái.
-                      </p>
+                      <pre className="whitespace-pre-wrap rounded-lg border border-slate-200 bg-white p-4 font-sans text-sm leading-6 dark:border-slate-700 dark:bg-slate-950">{readingExample}</pre>
+                      {!isReading && !rawTextInput.trim() && (
+                        <button type="button" className="btn-outline" onClick={() => {
+                          setRawTextInput(readingExample);
+                          handleConvert(readingExample);
+                        }}>
+                          Thử đề mẫu <ArrowRight className="size-4" />
+                        </button>
+                      )}
                     </div>
                   ) : (
                     parseResult.sections.map((section, sIdx) => {
@@ -1558,12 +1298,11 @@ export const PdfConverterPage: React.FC = () => {
                           (item) => item.tempId === section.tempId,
                         );
 
+                      const byId = new Map(normalizedSection?.questions.map((q) => [q.tempId, q]));
                       const filteredQuestions = section.questions.filter(
                         (q) => {
                           if (statusFilter === "ALL") return true;
-                          const nq = normalizedSection?.questions.find(
-                            (item) => item.tempId === q.tempId,
-                          );
+                          const nq = q.tempId ? byId.get(q.tempId) : undefined;
                           const hasCorrect = q.answers.some((a) => a.isCorrect);
                           const isReady =
                             (nq?.parseStatus === "VALID" ||
@@ -1602,50 +1341,26 @@ export const PdfConverterPage: React.FC = () => {
                           key={section.tempId || sIdx}
                           className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-2xs"
                         >
-                          {/* Section Header Accordion: To rõ, thoáng đãng */}
-                          <div
-                            onClick={() => toggleSectionExpand(section.tempId)}
-                            className="p-4 sm:p-5 bg-slate-50/95 dark:bg-slate-800/90 border-b border-slate-200 dark:border-slate-700/80 flex items-center justify-between gap-3 cursor-pointer select-none transition-colors hover:bg-slate-100/80 dark:hover:bg-slate-800"
-                          >
-                            <div className="flex items-center gap-3">
-                              <span className="w-7 h-7 rounded-lg bg-[#4F46E5] text-white font-black text-xs flex items-center justify-center shrink-0 shadow-2xs">
-                                {sIdx + 1}
+                          <h3>
+                            <button
+                              type="button"
+                              aria-expanded={isExpanded}
+                              onClick={() => toggleSectionExpand(section.tempId)}
+                              className="flex min-h-12 w-full cursor-pointer items-center justify-between gap-2 bg-slate-50 p-3 text-left hover:bg-slate-100 sm:px-5 dark:bg-slate-800 dark:hover:bg-slate-700"
+                            >
+                              <span className="break-words text-sm font-bold sm:text-base">{section.title}</span>
+                              <span className="flex shrink-0 items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+                                {filteredQuestions.length} câu hỏi
+                                {isExpanded ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
                               </span>
-                              <div>
-                                <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
-                                  {section.title}
-                                </h3>
-                                <p className="text-xs text-slate-500 dark:text-slate-400 font-medium mt-0.5">
-                                  {filteredQuestions.length} câu hỏi{" "}
-                                  {statusFilter !== "ALL"
-                                    ? `(đang lọc theo trạng thái)`
-                                    : `(Đánh số từ Câu 1 → Câu ${section.questions.length})`}
-                                </p>
-                              </div>
-                            </div>
-
-                            <div className="flex items-center gap-2">
-                              <span className="text-xs font-bold px-2.5 py-1 rounded-lg bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-300">
-                                Phần {sIdx + 1}
-                              </span>
-                              <div className="w-7 h-7 rounded-lg hover:bg-slate-200/60 dark:hover:bg-slate-700 flex items-center justify-center text-slate-400">
-                                {isExpanded ? (
-                                  <ChevronUp className="w-4 h-4" />
-                                ) : (
-                                  <ChevronDown className="w-4 h-4" />
-                                )}
-                              </div>
-                            </div>
-                          </div>
+                            </button>
+                          </h3>
 
                           {/* Questions inside Section */}
                           {isExpanded && (
-                            <div className="p-4 sm:p-5 space-y-3.5 bg-slate-50/30 dark:bg-slate-900/30">
+                            <div className="p-2 sm:p-4 space-y-3.5 bg-slate-50/30 dark:bg-slate-900/30">
                               {filteredQuestions.map((q, idx) => {
-                                const normalizedQuestion =
-                                  normalizedSection?.questions.find(
-                                    (item) => item.tempId === q.tempId,
-                                  );
+                                const normalizedQuestion = q.tempId ? byId.get(q.tempId) : undefined;
                                 const hasCorrect = q.answers.some(
                                   (a) => a.isCorrect,
                                 );
@@ -1659,6 +1374,7 @@ export const PdfConverterPage: React.FC = () => {
                                     "VALID" ||
                                     normalizedQuestion?.status === "VALID") &&
                                   !hasCorrect;
+                                const passage = q.contentSegments?.find((segment) => segment.role === "PASSAGE");
                                 const isInvalid =
                                   normalizedQuestion?.parseStatus ===
                                     "INVALID" ||
@@ -1667,18 +1383,12 @@ export const PdfConverterPage: React.FC = () => {
                                 return (
                                   <div
                                     key={q.tempId || idx}
-                                    className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-850 border border-slate-200 dark:border-slate-800 space-y-3 text-xs sm:text-sm"
+                                    className="p-3 sm:p-5 rounded-2xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-3 text-xs sm:text-sm"
                                   >
-                                    <div className="flex items-start justify-between gap-3">
-                                      <div className="font-bold text-slate-900 dark:text-white leading-relaxed flex-1 text-sm">
-                                        <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/70 text-[#4F46E5] dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800 font-extrabold text-xs mr-2 shadow-2xs">
-                                          Câu {q.order || idx + 1}
-                                        </span>
-                                        <QuestionContentRenderer
-                                          content={q.content}
-                                          className="inline"
-                                        />
-                                      </div>
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <span className="text-sm font-bold text-indigo-700 dark:text-indigo-300">
+                                        Câu {q.order || idx + 1}
+                                      </span>
                                       <div className="flex items-center gap-1.5 shrink-0">
                                         <button
                                           type="button"
@@ -1714,6 +1424,20 @@ export const PdfConverterPage: React.FC = () => {
                                         </span>
                                       </div>
                                     </div>
+
+                                    {passage && (
+                                      <blockquote className="space-y-1 rounded-r-lg border-l-2 border-indigo-400 bg-indigo-50/60 p-3 text-sm leading-6 text-slate-700 dark:bg-indigo-950/35 dark:text-slate-200">
+                                        <p className="flex items-center gap-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300">
+                                          <BookOpen className="size-4" /> Đoạn đọc chung
+                                        </p>
+                                        <p className="whitespace-pre-line break-words">{passage.normalizedContent}</p>
+                                      </blockquote>
+                                    )}
+                                    <QuestionContentRenderer
+                                      content={q.content}
+                                      contentSegments={q.contentSegments?.filter((segment) => segment.role !== "PASSAGE")}
+                                      className="text-sm font-semibold"
+                                    />
 
                                     {/* Ảnh của câu hỏi: ưu tiên q.media (draft), fallback normalizedQuestion.media */}
                                     {(() => {
@@ -1762,7 +1486,9 @@ export const PdfConverterPage: React.FC = () => {
                                         const normalizedOption =
                                           normalizedQuestion?.options[aIdx];
                                         return (
-                                          <div
+                                          <button
+                                            type="button"
+                                            aria-pressed={Boolean(isCorrect)}
                                             key={aIdx}
                                             onClick={() =>
                                               q.tempId &&
@@ -1772,7 +1498,7 @@ export const PdfConverterPage: React.FC = () => {
                                               )
                                             }
                                             title="Bấm để chọn/bỏ chọn làm đáp án đúng"
-                                            className={`p-2.5 rounded-xl border flex items-start gap-2.5 transition-all cursor-pointer select-none hover:border-indigo-300 dark:hover:border-indigo-700 ${
+                                            className={`p-2.5 text-left rounded-xl border flex items-start gap-2.5 transition-all cursor-pointer select-none hover:border-indigo-300 dark:hover:border-indigo-700 ${
                                               isCorrect
                                                 ? "bg-emerald-50/90 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800 text-emerald-950 dark:text-emerald-100 font-bold shadow-xs"
                                                 : "bg-white dark:bg-slate-800/80 border-slate-200 dark:border-slate-700/60 text-slate-700 dark:text-slate-300"
@@ -1788,7 +1514,7 @@ export const PdfConverterPage: React.FC = () => {
                                               {letter}
                                             </span>
 
-                                            <div className="flex-1 min-w-0 text-xs leading-relaxed break-words font-normal">
+                                            <div className="flex-1 min-w-0 text-sm leading-relaxed break-words font-normal">
                                               <QuestionContentRenderer
                                                 content={ans.content}
                                               />
@@ -1814,7 +1540,7 @@ export const PdfConverterPage: React.FC = () => {
                                                 Đúng
                                               </span>
                                             )}
-                                          </div>
+                                          </button>
                                         );
                                       })}
                                     </div>
@@ -1835,6 +1561,7 @@ export const PdfConverterPage: React.FC = () => {
                 <div>
                   <textarea
                     rows={18}
+                    aria-label="Nội dung đề đã chuyển đổi"
                     readOnly
                     value={
                       parseResult && parseResult.sections.length > 0
@@ -1851,6 +1578,7 @@ export const PdfConverterPage: React.FC = () => {
                 <div>
                   <textarea
                     rows={18}
+                    aria-label="Nội dung đề đã chuyển đổi"
                     readOnly
                     value={
                       parseResult && parseResult.sections.length > 0
@@ -1873,7 +1601,7 @@ export const PdfConverterPage: React.FC = () => {
         open={showTemplateGuide}
         onClose={() => setShowTemplateGuide(false)}
       />
-      {parseResult && (
+      {parseResult && isReviewModalOpen && (
         <QuestionReviewModal
           isOpen={isReviewModalOpen}
           onClose={() => setIsReviewModalOpen(false)}

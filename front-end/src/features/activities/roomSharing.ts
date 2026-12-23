@@ -6,6 +6,8 @@ export function roomJoinPath(code:string,mode:ExamMode) {
 export function roomReturnPath(search:string):string|null {
   const target=new URLSearchParams(search).get('redirect');
   if(!target)return null;
+  if (/^\/(?:exam-rooms|assignments|classes|history|favorites|profile|pets|my-quizzes|my\/(?:wrong-answers|progress|exams)|create-quiz(?:\?imported=true)?|quiz\/[a-zA-Z0-9-]{1,64})$/.test(target)) return target;
+  if (/^\/explore\?tab=(?:classes|tests|examRooms)$/.test(target)) return target;
   const match=target.match(/^(\/exam-rooms|\/assignments)\?code=([a-zA-Z0-9]{1,30})$/);
   return match?`${match[1]}?code=${match[2].toUpperCase()}`:null;
 }

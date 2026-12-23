@@ -1,7 +1,7 @@
 import express from "express";
 import { uploadController } from "../controllers/upload.controller.js";
 import { imageMemoryUpload, memoryUpload } from "../middlewares/uploadMiddleware.js";
-import { verifyToken, authMiddleware } from "../middlewares/authMiddleware.js";
+import { verifyToken } from "../middlewares/authMiddleware.js";
 
 const router = express.Router();
 
@@ -59,14 +59,14 @@ router.post(
 // Legacy image uploads
 router.post(
   "/image",
-  authMiddleware.optionalAuth,
+  verifyToken,
   imageMemoryUpload.single("file"),
   uploadController.uploadSingleImage
 );
 
 router.post(
   "/",
-  authMiddleware.optionalAuth,
+  verifyToken,
   imageMemoryUpload.single("file"),
   uploadController.uploadSingleImage
 );

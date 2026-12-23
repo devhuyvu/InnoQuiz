@@ -20,7 +20,6 @@ import type { Major, AcademicClass } from "../../../types/academic.interface";
 import { updateProfile, changePassword } from "../../../services/api/User.api";
 import { uploadApi } from "../../../services/api/Upload.api";
 import { majorApi } from "../../../services/api/Major.api";
-import { authApi } from "../../../services/api/Auth.api";
 import { useNotification } from "../../../components/Notification";
 import { useDispatch } from "react-redux";
 import { setUser, clearUser } from "../../../store/slices/auth.slice";
@@ -61,6 +60,8 @@ export default function ProfileInfoTab({
   const [editClassId, setEditClassId] = useState(user.classId || "");
   const [loadingAcademicData, setLoadingAcademicData] = useState(false);
   const [updatingAcademic, setUpdatingAcademic] = useState(false);
+  const isStudent = user.role === "STUDENT" || user.role === "USER";
+  const canCompleteAcademicInfo = isStudent && (!user.studentCode || !user.majorId || !user.classId);
 
   const handleOpenAcademicModal = async () => {
     try {
@@ -452,7 +453,7 @@ export default function ProfileInfoTab({
         </div>
 
         {/* 2. FORM THÔNG TIN CƠ BẢN */}
-        <form className="space-y-5" onSubmit={handleSaveProfile}>
+        <form id="basic-profile" className="space-y-5" onSubmit={handleSaveProfile}>
           <div>
             <label className="block text-xs font-bold text-[#334155] dark:text-slate-300 uppercase tracking-wider mb-1.5">
               Họ và tên <span className="text-red-500">*</span>
@@ -479,21 +480,28 @@ export default function ProfileInfoTab({
             />
           </div>
 
-          {/* KHU VỰC THÔNG TIN HỌC THUẬT (MÃ SINH VIÊN, NGÀNH, KHÓA, LỚP) */}
+        </form>
+        <div className="space-y-5">
           <div className="p-4 rounded-xl bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800/80 space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
                 <GraduationCap className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
                 Thông tin Học thuật HUBT
               </div>
-              <button
-                type="button"
-                onClick={handleOpenAcademicModal}
-                className="px-3 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/60 text-indigo-600 dark:text-indigo-300 font-bold text-xs transition-colors cursor-pointer"
-              >
-                Cập nhật thông tin học thuật
-              </button>
+              {canCompleteAcademicInfo && (
+                <button
+                  type="button"
+                  onClick={handleOpenAcademicModal}
+                  className="px-3 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/60 text-indigo-600 dark:text-indigo-300 font-bold text-xs transition-colors cursor-pointer"
+                >
+                  Bổ sung thông tin
+                </button>
+              )}
             </div>
+
+            <p className="text-xs leading-5 text-slate-600 dark:text-slate-300">
+              Để điều chỉnh thông tin đã lưu hoặc chuyển lớp, hãy liên hệ quản trị viên.
+            </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
               <div>
@@ -580,7 +588,7 @@ export default function ProfileInfoTab({
           </div>
 
           {/* Modal cập nhật toàn diện thông tin học thuật */}
-          {isAcademicModalOpen && (
+          {canCompleteAcademicInfo && isAcademicModalOpen && (
             <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in">
               <div className="w-full max-w-lg bg-white dark:bg-[#111827] rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-xl space-y-5">
                 <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
@@ -590,10 +598,10 @@ export default function ProfileInfoTab({
                     </div>
                     <div>
                       <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                        Cập nhật Thông tin Học thuật HUBT
+                        Bổ sung thông tin học tập
                       </h3>
                       <p className="text-xs text-slate-500 dark:text-slate-400">
-                        Chỉnh sửa mã sinh viên, ngành học, khóa đào tạo và lớp học phần
+                        Kiểm tra kỹ trước khi lưu. Chỉ quản trị viên có thể sửa các mục đã xác nhận.
                       </p>
                     </div>
                   </div>
@@ -621,6 +629,7 @@ export default function ProfileInfoTab({
                       <input
                         type="text"
                         value={editStudentCode}
+                        disabled={Boolean(user.studentCode)}
                         onChange={(e) => setEditStudentCode(e.target.value.toUpperCase())}
                         placeholder="Ví dụ: 28DTH01 hoặc 29KTPM02..."
                         className="w-full px-3.5 py-2.5 text-sm font-mono uppercase rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
@@ -633,6 +642,7 @@ export default function ProfileInfoTab({
                       <SearchableSelect
                         label="Ngành đào tạo"
                         required
+                        disabled={Boolean(user.majorId)}
                         placeholder="-- Tìm kiếm & chọn ngành học --"
                         searchPlaceholder="Tìm theo tên ngành hoặc mã số..."
                         options={allMajors.map((m) => ({
@@ -653,7 +663,7 @@ export default function ProfileInfoTab({
                         <SearchableSelect
                           label="Khóa đào tạo"
                           required
-                          disabled={!editMajorId}
+                          disabled={Boolean(user.classId) || !editMajorId}
                           placeholder={!editMajorId ? "-- Chọn ngành trước --" : "-- Chọn khóa --"}
                           searchPlaceholder="Tìm khóa đào tạo (VD: K28, K29)..."
                           value={editCohort}
@@ -674,7 +684,7 @@ export default function ProfileInfoTab({
                         <SearchableSelect
                           label="Lớp học phần"
                           required
-                          disabled={!editMajorId || filteredModalClasses.length === 0}
+                          disabled={Boolean(user.classId) || !editMajorId || filteredModalClasses.length === 0}
                           placeholder={
                             !editMajorId
                               ? "-- Chọn ngành trước --"
@@ -741,6 +751,7 @@ export default function ProfileInfoTab({
             <div className="pt-2 flex items-center gap-3">
               <Button
                 type="submit"
+                form="basic-profile"
                 variant="primary"
                 size="md"
                 disabled={saving || uploadingAvatar}
@@ -763,7 +774,7 @@ export default function ProfileInfoTab({
               </button>
             </div>
           )}
-        </form>
+        </div>
 
         {/* 3. KHU VỰC BẢO MẬT & ĐỔI MẬT KHẨU */}
         <div className="pt-6 border-t border-[#E2E8F0] dark:border-slate-800">

@@ -8,6 +8,7 @@ import "dotenv/config";
 
 // Real HTTP routes and PostgreSQL, isolated from all configured application data.
 const schema = `web_test_${randomUUID().replaceAll("-", "")}`;
+const port = Number(process.env.E2E_PORT || 3220);
 assert.match(schema, /^web_test_[a-f0-9]{32}$/);
 process.env.DATABASE_SCHEMA = schema;
 process.env.BUILD_MODE = "development";
@@ -50,8 +51,9 @@ try {
     deliveries.push(message);
   };
   const { default: app } = await import("../src/server.js");
-  server = await new Promise((resolve) => {
-    const instance = app.listen(3220, "127.0.0.1", () => resolve(instance));
+  server = await new Promise((resolve, reject) => {
+    const instance = app.listen(port, "127.0.0.1", () => resolve(instance));
+    instance.once("error", reject);
   });
   const password = "QuizTest2026!";
   const users = {};
@@ -65,9 +67,11 @@ try {
         password: await bcrypt.hash(password, 10),
       },
     });
+  const category = await db.category.create({ data: { name: "Tiếng Anh", slug: "tieng-anh" } });
   const quiz = await db.quiz.create({
     data: {
       title: "E2E English practice",
+      categoryId: category.id,
       status: "PUBLISHED",
       authorId: users.TEACHER.id,
       questions: {
@@ -90,7 +94,7 @@ try {
     path,
     { role, method = "GET", body, status = 200 } = {},
   ) {
-    const response = await fetch(`http://127.0.0.1:3220/v1${path}`, {
+    const response = await fetch(`http://127.0.0.1:${port}/v1${path}`, {
       method,
       headers: {
         "Content-Type": "application/json",
@@ -141,10 +145,50 @@ try {
     await db.user.update({where:{id:users.STUDENT.id},data:{classId:null,majorId:null}});
     await request('/attempts/start',{role:'STUDENT',method:'POST',body:{activityId:room.id},status:403});
   });
+  await check("category search respects major scope and pagination", async () => {
+    await db.quiz.create({
+      data: { authorId: users.ADMIN.id, categoryId: category.id, title: "Closed", status: "PUBLISHED", majorScope: "SPECIFIC_MAJORS" },
+    });
+    const path = "/quizzes?search=" + encodeURIComponent("Tiếng Anh") + "&limit=500";
+    for (const role of [undefined, "STUDENT"]) {
+      const result = await request(path, { role });
+      assert.deepEqual(result.items.map(item => item.id), [quiz.id]);
+      assert.equal(result.limit, 100);
+    }
+  });
   await check("login, current account and role separation", async () => {
     await request("/auth/me", { role: "STUDENT" });
     await request("/workspace/users", { role: "STUDENT", status: 403 });
     await request("/pets/me", { status: 401 });
+    await request(`/users/profile/${users.STUDENT.id}`, { role: "STUDENT" });
+    await request(`/users/profile/${users.STUDENT.id}`, { role: "ADMIN" });
+    await request(`/users/profile/${users.STUDENT.id}`, { role: "TEACHER", status: 403 });
+    await request(`/admin/students/${users.ADMIN.id}/status`, {
+      role: "ADMIN", method: "PATCH", body: { status: "BLOCKED" }, status: 404,
+    });
+    assert.equal((await request("/teacher/students", { role: "TEACHER" })).total, 0);
+  });
+  await check("registration records each explicit choice and verifies the email", async () => {
+    const major = await db.major.findUniqueOrThrow({ where: { code: "E2E-CS" } });
+    const academic = await db.academicClass.findUniqueOrThrow({ where: { code: "E2E-K30" } });
+    const form = {
+      email: "new-student@web.test.invalid", password, fullName: "E2E New Student",
+      studentCode: "2026000123", majorId: major.id, classId: academic.id,
+    };
+    await request("/auth/register", { method: "POST", body: form, status: 400 });
+    assert.equal(await db.user.count({ where: { email: form.email } }), 0);
+    const consent = { version: "2026-12-22", terms: true, account: true };
+    await request("/auth/register", { method: "POST", body: { ...form, consent }, status: 201 });
+    const user = await db.user.findUniqueOrThrow({
+      where: { email: form.email },
+      include: { securityEvents: { where: { eventType: "REGISTER" } } },
+    });
+    assert.equal(user.emailVerified, false);
+    assert.deepEqual(user.securityEvents.map(event => event.details), [{ purpose: "STUDENT_ACCOUNT", consent }]);
+    const otp = deliveries.find(message => message.to === form.email)?.otp;
+    assert.ok(otp);
+    await request("/auth/verify-email", { method: "POST", body: { email: form.email, otp } });
+    assert.ok((await request("/auth/login", { method: "POST", body: { email: form.email, password } })).userInfo.accessToken);
   });
   await check(
     "favorites persist and repeated saves remain unique",
@@ -228,6 +272,7 @@ try {
       method: "POST",
       body: { code: cls.code },
     });
+    assert.ok((await request("/teacher/students", { role: "TEACHER" })).items.some(user => user.id === users.STUDENT.id));
     attempt = await request(`/activities/${activity.id}/start`, {
       role: "STUDENT",
       method: "POST",
@@ -426,17 +471,19 @@ try {
   );
   if (process.argv.includes("--serve")) {
     await writeFile(
-      "../.agents/cache/web-e2e-ready.json",
+      process.env.E2E_READY_FILE || "../.agents/cache/web-e2e-ready.json",
       JSON.stringify({
         schema,
-        port: 3220,
+        port,
         quizId: quiz.id,
         studentEmail: users.STUDENT.email,
         password,
         adminEmail: users.ADMIN.email,
+        teacherEmail: users.TEACHER.email,
+        teacherPassword: "NewQuizTest2026!",
       }),
     );
-    console.log("READY for browser verification on isolated HTTP server 3220");
+    console.log(`READY for browser verification on isolated HTTP server ${port}`);
     await new Promise((resolve) => {
       process.once("SIGINT", resolve);
       process.once("SIGTERM", resolve);

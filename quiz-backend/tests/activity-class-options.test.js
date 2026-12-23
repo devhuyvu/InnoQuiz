@@ -44,3 +44,37 @@ test('academic room creation rejects foreign major and inactive academic classes
   db.academicClass.findUnique=async()=>({id:'class-a',majorId:'major-a',status:'ACTIVE'});
   assert.equal((await createActivityService(db).create('teacher',input)).academicClassId,'class-a');
 });
+
+test('teachers without an assigned major can use their study classes but no administrative classes', async () => {
+  const db = {
+    user: { findUnique: async () => ({ id: 'teacher', role: 'TEACHER', status: 'ACTIVE', majorId: null }) },
+    studyClass: { findMany: async () => [{ id: 'study' }] },
+    academicClass: {
+      findMany: async () => [{ id: 'other' }],
+      findUnique: async () => ({ id: 'class-a', majorId: 'major-a', status: 'ACTIVE' }),
+    },
+    quiz: { findUnique: async () => ({ authorId: 'teacher', _count: { questions: 1 } }) },
+    learningActivity: { create: async ({ data }) => data },
+  };
+  const service = createActivityService(db);
+  assert.deepEqual((await service.classOptions('teacher')).map(row => row.id), ['study']);
+  await assert.rejects(service.create('teacher', input), { statusCode: 403 });
+});
+
+test('a former teacher cannot manage a room or bypass its membership check', async () => {
+  const user = { ...student, id: 'teacher' };
+  const db = {
+    user: { findUnique: async () => user },
+    learningActivity: { findUnique: async () => academicActivity, update: async () => ({}) },
+  };
+  const service = createActivityService(db);
+  await assert.rejects(service.get(user.id, 'room'), { statusCode: 403 });
+  await assert.rejects(service.publication(user.id, 'room', true), { statusCode: 403 });
+  await assert.rejects(service.status(user.id, 'room', 'CLOSED'), { statusCode: 403 });
+  user.role = 'TEACHER';
+  await service.publication(user.id, 'room', true);
+  user.id = 'another';
+  await assert.rejects(service.publication(user.id, 'room', true), { statusCode: 403 });
+  user.role = 'ADMIN';
+  await service.publication(user.id, 'room', true);
+});

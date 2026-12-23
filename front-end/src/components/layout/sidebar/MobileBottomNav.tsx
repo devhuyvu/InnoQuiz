@@ -7,7 +7,7 @@ export const MobileBottomNav: React.FC = () => {
   const { toggleMobile, isMobileOpen } = useSidebar();
 
   const navItemClass = ({ isActive }: { isActive: boolean }) =>
-    `flex flex-col items-center justify-center gap-1 min-w-[56px] min-h-[48px] py-1 text-[10px] font-bold transition-all active:scale-90 ${
+    `flex flex-col items-center justify-center gap-1 min-w-[56px] min-h-[48px] py-1 text-[11px] font-bold transition-all active:opacity-80 ${
       isActive
         ? "text-[#4F46E5] dark:text-[#818CF8]"
         : "text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
@@ -15,7 +15,7 @@ export const MobileBottomNav: React.FC = () => {
 
   return (
     <nav
-      className="lg:hidden fixed bottom-0 left-0 right-0 z-30 h-16 bg-white/95 dark:bg-[#090D1A]/95 backdrop-blur-md border-t border-[#E2E8F0] dark:border-[#1E293B] px-3 flex items-center justify-around shadow-lg select-none"
+      className="lg:hidden fixed bottom-0 left-0 right-0 z-30 h-[calc(4rem+env(safe-area-inset-bottom))] pb-[env(safe-area-inset-bottom)] bg-white/95 dark:bg-[#090D1A]/95 backdrop-blur-md border-t border-[#E2E8F0] dark:border-[#1E293B] px-3 flex items-center justify-around shadow-lg select-none"
       aria-label="Thanh điều hướng dưới điện thoại"
     >
       {/* 1. Khám phá */}
@@ -47,7 +47,7 @@ export const MobileBottomNav: React.FC = () => {
         <div className="w-12 h-12 rounded-full bg-gradient-to-tr from-[#4F46E5] to-indigo-500 hover:from-[#4338CA] hover:to-indigo-600 text-white flex items-center justify-center shadow-md shadow-indigo-500/30 group-active:scale-95 transition-all ring-4 ring-white dark:ring-[#090D1A]">
           <Plus className="w-6 h-6" />
         </div>
-        <span className="text-[10px] font-bold text-slate-600 dark:text-slate-300 mt-1">
+        <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 mt-1">
           Tạo đề
         </span>
       </NavLink>
@@ -66,7 +66,7 @@ export const MobileBottomNav: React.FC = () => {
       <button
         type="button"
         onClick={toggleMobile}
-        className={`flex flex-col items-center justify-center gap-1 min-w-[56px] min-h-[48px] py-1 text-[10px] font-bold transition-all active:scale-90 cursor-pointer ${
+        className={`flex flex-col items-center justify-center gap-1 min-w-[56px] min-h-[48px] py-1 text-[11px] font-bold transition-all active:opacity-80 cursor-pointer ${
           isMobileOpen
             ? "text-[#4F46E5] dark:text-[#818CF8]"
             : "text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"

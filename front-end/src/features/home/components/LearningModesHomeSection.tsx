@@ -1,131 +1,26 @@
-import React from "react";
+import { BookOpen, Timer, Layers, DoorOpen, ArrowUpRight } from "lucide-react";
 import { Link } from "react-router-dom";
-import { BookOpen, Clock, FileCheck2, ClipboardList, Sparkles, ArrowRight } from "lucide-react";
 
-const HOME_MODES = [
-  {
-    id: "PRACTICE",
-    title: "ÔN THI",
-    subtitle: "Học & củng cố kiến thức",
-    desc: "Xem ngay giải thích chi tiết sau mỗi câu, không giới hạn thời gian.",
-    icon: BookOpen,
-    badge: "Linh hoạt",
-    color: "text-blue-600 dark:text-blue-400",
-    bgIcon: "bg-blue-50 dark:bg-blue-950/60",
-    borderHover: "hover:border-blue-400",
-    link: "/practice",
-  },
-  {
-    id: "MOCK_EXAM",
-    title: "THI THỬ",
-    subtitle: "Mô phỏng kỳ thi thực tế",
-    desc: "Đồng hồ bấm giờ chuẩn mực, xáo trộn đề và nộp bài tính điểm.",
-    icon: Clock,
-    badge: "Chuẩn HUBT",
-    color: "text-indigo-600 dark:text-indigo-400",
-    bgIcon: "bg-indigo-50 dark:bg-indigo-950/60",
-    borderHover: "hover:border-indigo-400",
-    link: "/mock-exam",
-  },
-  {
-    id: "TEST",
-    title: "KIỂM TRA",
-    subtitle: "Đánh giá kiến thức",
-    desc: "Kiểm tra giữa kỳ & kết thúc học phần theo khung giờ mở đề.",
-    icon: FileCheck2,
-    badge: "Đánh giá",
-    color: "text-emerald-600 dark:text-emerald-400",
-    bgIcon: "bg-emerald-50 dark:bg-emerald-950/60",
-    borderHover: "hover:border-emerald-400",
-    link: "/explore?tab=tests",
-  },
-  {
-    id: "ASSIGNMENT",
-    title: "BÀI TẬP",
-    subtitle: "Bài được giao",
-    desc: "Bài tập tự luyện môn học có thời hạn nộp và theo dõi số lần làm.",
-    icon: ClipboardList,
-    badge: "Tiến độ",
-    color: "text-amber-600 dark:text-amber-400",
-    bgIcon: "bg-amber-50 dark:bg-amber-950/60",
-    borderHover: "hover:border-amber-400",
-    link: "/explore?tab=tests",
-  },
-  {
-    id: "FLASHCARD",
-    title: "FLASHCARD",
-    subtitle: "Ghi nhớ kiến thức",
-    desc: "Lật thẻ 2 mặt ghi nhớ nhanh thuật ngữ, công thức và khái niệm.",
-    icon: Sparkles,
-    badge: "Ghi nhớ",
-    color: "text-purple-600 dark:text-purple-400",
-    bgIcon: "bg-purple-50 dark:bg-purple-950/60",
-    borderHover: "hover:border-purple-400",
-    link: "/flashcards",
-  },
+const modes = [
+  { title: "Ôn tập", hint: "Học theo nhịp riêng", to: "/practice", icon: BookOpen, tone: "bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300" },
+  { title: "Thi thử", hint: "Làm bài bấm giờ", to: "/mock-exam", icon: Timer, tone: "bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300" },
+  { title: "Flashcard", hint: "Ghi nhớ bằng thẻ", to: "/flashcards", icon: Layers, tone: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300" },
+  { title: "Phòng thi", hint: "Vào phòng bằng mã", to: "/exam-rooms", icon: DoorOpen, tone: "bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300" },
 ];
 
-export const LearningModesHomeSection: React.FC = () => {
+export default function LearningModesHomeSection() {
   return (
-    <section className="py-12 md:py-16 bg-white dark:bg-[#0B0F19] border-y border-slate-100 dark:border-slate-800 transition-colors">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Header */}
-        <div className="text-center max-w-2xl mx-auto mb-10">
-          <span className="text-xs font-bold uppercase tracking-wider text-[#4F46E5] dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/70 px-3 py-1 rounded-full border border-indigo-200/50 dark:border-indigo-800/40">
-            Phương pháp học tập đa chế độ
+    <nav aria-label="Chọn cách học" className="grid grid-cols-2 gap-3 md:grid-cols-4 sm:gap-4">
+      {modes.map(({title, hint, to, icon: Icon, tone}) => (
+        <Link key={to} to={to} className="group relative flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 transition-colors hover:border-indigo-400 dark:border-slate-800 dark:bg-gray-900 2xl:flex-row 2xl:items-center 2xl:py-5">
+          <span className={`grid size-11 shrink-0 place-items-center rounded-xl ${tone}`}><Icon size={23} aria-hidden /></span>
+          <span>
+            <strong className="block tracking-tight">{title}</strong>
+            <span className="mt-1 block text-xs leading-5 text-slate-600 dark:text-slate-300">{hint}</span>
           </span>
-          <h2 className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight mt-3">
-            Bạn muốn học gì hôm nay?
-          </h2>
-          <p className="text-slate-600 dark:text-slate-400 text-xs sm:text-sm mt-2">
-            Inno Quiz tối ưu hóa cùng một bộ câu hỏi cho 5 mục đích học tập khác nhau của sinh viên HUBT.
-          </p>
-        </div>
-
-        {/* 5 Cards Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-          {HOME_MODES.map((mode) => {
-            const Icon = mode.icon;
-
-            return (
-              <Link
-                key={mode.id}
-                to={mode.link}
-                className={`group bg-[#F8FAFC] dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-5 flex flex-col justify-between transition-all duration-200 hover:-translate-y-1 hover:shadow-lg hover:shadow-slate-200/50 dark:hover:shadow-indigo-950/20 ${mode.borderHover}`}
-              >
-                <div>
-                  <div className="flex items-center justify-between mb-4">
-                    <div className={`w-10 h-10 rounded-xl ${mode.bgIcon} ${mode.color} flex items-center justify-center shrink-0`}>
-                      <Icon className="w-5 h-5" />
-                    </div>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-100 dark:border-slate-700">
-                      {mode.badge}
-                    </span>
-                  </div>
-
-                  <h3 className="text-sm font-black text-slate-900 dark:text-white tracking-tight flex items-center gap-1">
-                    {mode.title}
-                  </h3>
-                  <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mt-0.5">
-                    {mode.subtitle}
-                  </p>
-
-                  <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed mt-2.5 line-clamp-2">
-                    {mode.desc}
-                  </p>
-                </div>
-
-                <div className="mt-4 pt-3 border-t border-slate-200/60 dark:border-slate-800 flex items-center justify-between text-xs font-bold text-[#4F46E5] dark:text-indigo-400 group-hover:translate-x-0.5 transition-transform">
-                  <span>Khám phá</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </div>
-              </Link>
-            );
-          })}
-        </div>
-      </div>
-    </section>
+          <ArrowUpRight aria-hidden size={17} className="absolute top-4 right-4 text-slate-400 group-hover:text-indigo-500" />
+        </Link>
+      ))}
+    </nav>
   );
-};
-
-export default LearningModesHomeSection;
+}

@@ -1,0 +1,144 @@
+from pathlib import Path
+import json
+import os
+import re
+from uuid import uuid4
+
+from playwright.sync_api import expect, sync_playwright
+
+root = Path(__file__).resolve().parents[2]
+ready = json.loads(Path(os.environ["E2E_READY_FILE"]).read_text(encoding="utf-8"))
+base = os.environ.get("E2E_WEB_URL", "http://127.0.0.1:5173")
+fixtures = root / "front-end" / "scripts" / "fixtures"
+passage = "Our school library opens at seven every morning."
+quiz_title = "E2E PDF reading " + uuid4().hex[:8]
+
+with sync_playwright() as playwright:
+    browser = playwright.chromium.launch(channel=os.environ.get("E2E_BROWSER", "chrome"))
+    context = browser.new_context(base_url=base, viewport={"width": 1440, "height": 900})
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.set_default_timeout(12000)
+
+    def login(role, path="/login"):
+        page.goto(path)
+        page.locator("#login-email").fill(ready[role + "Email"])
+        password = ready["teacherPassword"] if role == "teacher" else ready["password"]
+        page.locator("#login-password").fill(password)
+        page.get_by_role("button", name="Đăng nhập", exact=True).click()
+        page.wait_for_url(lambda url: "/login" not in url)
+
+    def verify_brand():
+        images = page.locator('img[src*="logo_quiz"]')
+        expect(images.first).to_be_attached()
+        assert images.evaluate_all(
+            "(images) => images.some(image => image.complete && image.naturalWidth > 0)"
+        )
+        favicon = page.locator('link[rel="icon"]').get_attribute("href")
+        assert favicon and "logo_quiz" in favicon and page.request.get(favicon).ok
+
+    page.goto("/")
+    expect(page.get_by_role("heading", name="Hôm nay bạn ôn gì?")).to_be_visible()
+    verify_brand()
+    page.get_by_role("searchbox", name="Tên môn học hoặc đề thi").fill("Tiếng Anh")
+    page.get_by_role("button", name="Tìm đề", exact=True).click()
+    expect(page.get_by_role("link", name="E2E English practice", exact=True)).to_be_visible()
+    subjects = page.get_by_role("combobox", name="Tất cả môn học")
+    expect(subjects).to_be_enabled()
+    subjects.press("ArrowDown")
+    search = page.get_by_role("combobox", name="Tìm môn học…", exact=True)
+    search.fill("tieng anh")
+    expect(page.get_by_role("option", name="Tiếng Anh", exact=True)).to_be_visible()
+    search.press("Enter")
+    expect(page).to_have_url(re.compile("categoryId="))
+    print("PASS logo, subject search and keyboard filter")
+
+    for width in [320, 390, 768, 1440]:
+        page.set_viewport_size({"width": width, "height": 900})
+        page.goto("/")
+        expect(page.get_by_role("heading", name="Hôm nay bạn ôn gì?")).to_be_visible()
+        assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
+    page.set_viewport_size({"width": 390, "height": 844})
+    trigger = page.get_by_role("button", name="Mở thanh menu")
+    trigger.click()
+    close = page.get_by_role("button", name="Đóng thanh menu")
+    expect(close).to_be_focused()
+    close.press("Escape")
+    expect(trigger).to_be_focused()
+    page.get_by_role("button", name="Đổi giao diện Sáng / Tối").click()
+    expect(page.locator("html")).to_have_class(re.compile("dark"))
+    print("PASS responsive layout, dark mode and drawer focus")
+
+    page.goto("/register")
+    expect(page.locator("#accept-terms")).not_to_be_checked()
+    expect(page.locator("#consent-account")).not_to_be_checked()
+    verify_brand()
+    page.goto("/privacy")
+    page.get_by_role("link", name="Yêu cầu về dữ liệu", exact=True).click()
+    expect(page.get_by_role("heading", name="Yêu cầu về dữ liệu cá nhân")).to_be_visible()
+    page.locator("#fullName").fill("E2E Privacy Request")
+    page.locator("#phone").fill("0900000000")
+    page.locator("#note").fill("Tôi cần bản sao kết quả học tập.")
+    page.get_by_role("button", name="Gửi yêu cầu").click()
+    expect(page.locator('main [role="status"]')).to_contain_text("Đã gửi yêu cầu.")
+    print("PASS registration choices and privacy request")
+
+    page.set_viewport_size({"width": 1440, "height": 900})
+    login("student", "/create-quiz")
+    expect(page.get_by_role("heading", name="Tạo đề thi mới")).to_be_visible()
+    page.goto("/admin")
+    expect(page.get_by_role("heading", name="Bạn không có quyền truy cập")).to_be_visible()
+
+    page.goto("/converter")
+    file_input = page.locator("input[accept*='.pdf']")
+    file_input.set_input_files(fixtures / "prose.pdf")
+    expect(page.get_by_text("Chưa tìm thấy câu hỏi", exact=True)).to_be_visible()
+    expect(page.locator("#exam-source")).to_have_value(re.compile("A river runs through the village"))
+    expect(page.get_by_role("button", name="Đưa vào Tạo đề thi")).to_have_count(0)
+
+    file_input.set_input_files(fixtures / "reading.pdf")
+    expect(page.get_by_text("1 phần · 3 câu hỏi", exact=True)).to_be_visible()
+    expect(page.locator("main p").filter(has_text=passage)).to_have_count(2)
+    expect(page.get_by_text("How many days are in a week?", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Đưa vào Tạo đề thi").click()
+    page.wait_for_url(re.compile("/create-quiz"))
+    page.get_by_placeholder("Ví dụ: Lập trình React cơ bản và Hooks").fill(quiz_title)
+    page.get_by_role("combobox", name="Danh mục đề thi").click()
+    page.get_by_role("option", name=re.compile("Tiếng Anh")).click()
+    expect(page.get_by_placeholder("Nhập câu hỏi số 2...")).to_have_value(re.compile(passage))
+    with page.expect_response(lambda response: response.url.endswith("/v1/quizzes") and response.request.method == "POST") as draft_response:
+        page.get_by_role("button", name="Lưu nháp", exact=True).click()
+    assert draft_response.value.ok, draft_response.value.text()
+    quiz_id = draft_response.value.json()["data"]["id"]
+    page.goto(f"/quizzes/{quiz_id}/edit")
+    expect(page.get_by_placeholder("Nhập câu hỏi số 1...")).to_have_value(re.compile(passage))
+    page.get_by_role("button", name="Xuất bản", exact=True).click()
+    page.wait_for_url(re.compile("/my-quizzes"))
+    print("PASS prose-only PDF, reading PDF, draft persistence and publication")
+
+    context.clear_cookies()
+    page.evaluate("localStorage.clear()")
+    login("teacher")
+    page.goto("/explore?search=" + quiz_title.replace(" ", "+"))
+    page.get_by_role("link", name=quiz_title, exact=True).click()
+    expect(page.get_by_role("heading", name=quiz_title, exact=True)).to_be_visible()
+    expect(page.get_by_role("link", name="Chỉnh sửa", exact=True)).to_have_count(0)
+    token = page.evaluate("localStorage.getItem('accessToken')")
+    response = page.request.put(
+        f"http://127.0.0.1:{ready['port']}/v1/quizzes/{quiz_id}",
+        headers={"Authorization": "Bearer " + token}, data={"title": "Attempted edit"},
+    )
+    assert response.status == 403, response.text()
+    page.goto(f"/quiz/{quiz_id}?mode=PRACTICE")
+    page.get_by_role("button", name="Bắt đầu với chế độ đã chọn").click()
+    expect(page.get_by_text(passage, exact=False).first).to_be_visible()
+    page.get_by_role("button", name=re.compile(r"\bSeven\b")).first.click()
+    finish = page.get_by_role("button", name="Hoàn thành ôn tập", exact=True)
+    finish.click()
+    page.get_by_role("button", name="Nộp bài ngay", exact=True).click()
+    page.wait_for_url(re.compile("/result/|/result$"))
+    expect(page.get_by_text(passage, exact=False).first).to_be_visible()
+    print("PASS author-only editing, reading passage, answer and result")
+    assert not errors, errors
+    browser.close()

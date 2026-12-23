@@ -1,167 +1,84 @@
-import React, { useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
-import { quizModeForPath } from "../quizDiscovery";
-import type { Quiz } from "../../../types/quiz.types";
-import { Clock, Play, Users, GraduationCap, Heart } from "lucide-react";
-import { useFavorites } from "../../community/useFavorites";
+import { useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { ArrowUpRight, Clock3, Files, Heart, Users, BookOpen, Calculator, Code2, Languages, Landmark, GraduationCap } from "lucide-react";
 import { useNotification } from "../../../components/Notification";
+import { useFavorites } from "../../community/useFavorites";
 import { getMediaUrl } from "../../../utils/media";
-import defaultCover from "../../../assets/images/khodethi.png";
+import type { Quiz } from "../../../types/quiz.types";
+import { quizModeForPath } from "../quizDiscovery";
 
-interface QuizCardProps {
-  quiz: Quiz;
-  onSelectMode?: (quizId: string) => void;
+function subjectStyle(subject: string) {
+  if (/tiếng|ngoại ngữ|english|ngôn ngữ/i.test(subject)) return { icon: Languages, theme: "bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-200" };
+  if (/toán|thống kê|xác suất|vật lý/i.test(subject)) return { icon: Calculator, theme: "bg-orange-100 text-orange-900 dark:bg-orange-950 dark:text-orange-200" };
+  if (/lập trình|java|cơ sở dữ liệu|công nghệ|mạng|tin học/i.test(subject)) return { icon: Code2, theme: "bg-violet-100 text-violet-900 dark:bg-violet-950 dark:text-violet-200" };
+  if (/luật|kinh tế|tài chính|quản trị/i.test(subject)) return { icon: Landmark, theme: "bg-teal-100 text-teal-900 dark:bg-teal-950 dark:text-teal-200" };
+  return { icon: GraduationCap, theme: "bg-indigo-100 text-indigo-900 dark:bg-indigo-950 dark:text-indigo-200" };
 }
 
-export const QuizCard: React.FC<QuizCardProps> = ({ quiz }) => {
+export function QuizCard({ quiz }: { quiz: Quiz }) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const { ids, loading, toggle, authenticated } = useFavorites();
-  const [saving, setSaving] = useState(false);
   const { showError } = useNotification();
-  const [imgError, setImgError] = useState(false);
-  const [avatarError, setAvatarError] = useState(false);
-
-  const handleNavigate = () => {
-    const mode = quizModeForPath(pathname);
-    navigate(`/quiz/${quiz.id}${mode ? `?mode=${mode}` : ''}`);
-  };
-
-  const questionCount =
-    typeof quiz._count?.questions === "number"
-      ? quiz._count.questions
-      : Array.isArray(quiz.questions)
-      ? quiz.questions.length
-      : Array.isArray(quiz.sections)
-      ? quiz.sections.reduce(
-          (sum, s) => sum + (Array.isArray(s.questions) ? s.questions.length : 0),
-          0
-        )
-      : 0;
-
-  const attemptsCount =
-    typeof quiz._count?.attempts === "number" ? quiz._count.attempts : 0;
-  const createdAtFormatted = quiz.createdAt
-    ? new Date(quiz.createdAt).toLocaleDateString("vi-VN", {
-        day: "2-digit",
-        month: "2-digit",
-        year: "numeric",
-      })
-    : "15/08/2024";
-
-  const authorName = quiz.author?.name || "Chuyên gia Ôn thi HUBT";
-  const authorInitial = authorName.charAt(0).toUpperCase();
-
-  const formattedCoverUrl = getMediaUrl(quiz.coverUrl);
-  const displayCoverUrl = !imgError && formattedCoverUrl ? formattedCoverUrl : defaultCover;
-  const authorAvatarUrl = getMediaUrl(quiz.author?.avatar);
+  const [saving, setSaving] = useState(false);
+  const [failedCover, setFailedCover] = useState("");
+  const favorite = ids.includes(quiz.id);
+  const mode = quizModeForPath(pathname);
+  const href = `/quiz/${quiz.id}${mode ? "?mode=" + mode : ""}`;
+  const count = quiz._count?.questions ?? quiz.questions?.length ??
+    quiz.sections?.reduce((total, section) => total + section.questions.length, 0) ?? 0;
+  const category = quiz.category?.name || "Học phần HUBT";
+  const cover = getMediaUrl(quiz.coverUrl);
+  const { icon: Icon, theme } = subjectStyle(category + " " + quiz.title);
+  async function saveFavorite() {
+    if (!authenticated) {
+      navigate("/login?" + new URLSearchParams({ redirect: "/quiz/" + quiz.id }));
+      return;
+    }
+    setSaving(true);
+    try {
+      await toggle(quiz.id);
+    } catch {
+      showError("Không thể cập nhật yêu thích", "Vui lòng thử lại.");
+    } finally {
+      setSaving(false);
+    }
+  }
 
   return (
-    <div
-      onClick={handleNavigate}
-      className="quiz-card group flex flex-col justify-between bg-white dark:bg-[#111827] rounded-2xl border border-slate-200/90 dark:border-slate-800/80 overflow-hidden shadow-xs hover:shadow-xl hover:border-indigo-300 dark:hover:border-indigo-500/50 hover:-translate-y-1 transition-all duration-300 cursor-pointer"
-    >
-      <div>
-        {/* Top: 16:9 Thumbnail Cover */}
-        <div className="relative aspect-[16/9] w-full overflow-hidden bg-slate-100 dark:bg-slate-900">
-          <img
-            src={displayCoverUrl}
-            alt={quiz.title}
-            onError={() => setImgError(true)}
-            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-            loading="lazy"
-          />
-
-          <button type="button" aria-label={ids.includes(quiz.id) ? `Bỏ yêu thích ${quiz.title}` : `Yêu thích ${quiz.title}`} aria-pressed={ids.includes(quiz.id)} disabled={saving || loading}
-            className="absolute bottom-3 right-3 z-10 p-2.5 rounded-full bg-white text-rose-600 shadow disabled:opacity-50"
-            onClick={async e => { e.stopPropagation(); if (!authenticated) { navigate('/login'); return; } setSaving(true); try { await toggle(quiz.id); } catch { showError('Không thể lưu yêu thích', 'Vui lòng thử lại.'); } finally { setSaving(false); } }}>
-            <Heart className="w-5 h-5" fill={ids.includes(quiz.id) ? 'currentColor' : 'none'} />
-          </button>
-
-          {/* Category Badge on Cover */}
-          <div className="absolute top-3 left-3 z-10">
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-extrabold uppercase tracking-wider bg-slate-950/70 backdrop-blur-md text-white shadow-xs border border-white/20">
-              <GraduationCap className="w-3 h-3 text-emerald-400" />
-              {quiz.category?.name || "Học phần HUBT"}
-            </span>
-          </div>
-
-          {quiz.timeLimit && (
-            <div className="absolute top-3 right-3 z-10">
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-black/60 backdrop-blur-xs text-white">
-                <Clock className="w-3 h-3 text-amber-400" />
-                {quiz.timeLimit}p
-              </span>
-            </div>
-          )}
-        </div>
-
-        {/* Card Body */}
-        <div className="p-4 sm:p-5">
-          {/* Title */}
-          <h3 className="text-base font-bold text-slate-900 dark:text-white group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors line-clamp-1 mb-2.5">
-            {quiz.title}
-          </h3>
-
-          {/* Date Created (Icon clock + date) */}
-          <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 mb-3">
-            <Clock className="w-3.5 h-3.5 text-slate-400" />
-            <span>{createdAtFormatted}</span>
-          </div>
-
-          {/* Metrics Row: [? Question Count] + [Users Count] */}
-          <div className="flex items-center gap-4 text-xs font-bold mb-3.5">
-            {/* Question count with orange question icon */}
-            <div className="flex items-center gap-1.5 text-amber-600 dark:text-amber-400">
-              <span className="w-4 h-4 rounded bg-amber-100 dark:bg-amber-950/60 flex items-center justify-center text-[11px] font-black text-amber-700 dark:text-amber-300">
-                ?
-              </span>
-              <span>{questionCount} câu</span>
-            </div>
-
-            {/* Participants count with blue icon */}
-            <div className="flex items-center gap-1.5 text-sky-600 dark:text-sky-400">
-              <Users className="w-3.5 h-3.5 text-sky-500" />
-              <span>{attemptsCount} lượt</span>
-            </div>
-          </div>
-
-          {/* Author info with Avatar */}
-          <div className="flex items-center gap-2 mb-4">
-            {authorAvatarUrl && !avatarError ? (
-              <img
-                src={authorAvatarUrl}
-                alt={authorName}
-                onError={() => setAvatarError(true)}
-                className="w-5 h-5 rounded-full object-cover border border-slate-200 dark:border-slate-700 shrink-0"
-              />
-            ) : (
-              <div className="w-5 h-5 rounded-full bg-gradient-to-tr from-indigo-600 to-purple-600 text-white flex items-center justify-center text-[10px] font-black shadow-xs shrink-0">
-                {authorInitial}
-              </div>
-            )}
-            <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 truncate">
-              {authorName}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Footer CTA Button (EduQuiz Studio Style "Vào ôn thi") */}
-      <div className="px-4 pb-4 sm:px-5 sm:pb-5">
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            handleNavigate();
-          }}
-          className="w-full py-2.5 px-4 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 hover:from-blue-700 hover:via-indigo-700 hover:to-purple-700 active:scale-[0.98] transition-all flex items-center justify-center gap-1.5 shadow-sm shadow-indigo-500/25 group-hover:shadow-indigo-500/40 cursor-pointer"
-        >
-          <Play className="w-3.5 h-3.5 fill-current" />
-          <span>Vào ôn thi</span>
+    <article className="quiz-card group relative flex min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white transition-colors hover:border-indigo-400 focus-within:border-indigo-500 dark:border-slate-800 dark:bg-gray-900">
+      <div className={`relative flex h-24 items-center overflow-hidden px-5 ${theme}`}>
+        {cover && failedCover !== cover ? <img src={cover} alt="" loading="lazy" onError={() => setFailedCover(cover)} className="absolute inset-0 size-full object-cover" /> : (
+          <>
+            <div aria-hidden className="absolute -right-4 size-48 rounded-full border-[25px] border-current opacity-[.06]" />
+            <Icon aria-hidden className="absolute right-16 size-24 -rotate-12 opacity-[.15]" strokeWidth={1.5} />
+            <Icon aria-hidden size={36} strokeWidth={1.7} />
+          </>
+        )}
+        <button type="button" aria-label={`${favorite ? "Bỏ yêu thích" : "Yêu thích"} ${quiz.title}`} aria-pressed={favorite} disabled={saving || loading}
+          className="absolute top-3 right-3 z-10 grid size-11 cursor-pointer place-items-center rounded-full bg-white text-slate-600 shadow-xs hover:text-rose-600 aria-pressed:text-rose-600 disabled:opacity-60 dark:bg-gray-900 dark:text-slate-300 dark:aria-pressed:text-rose-400"
+          onClick={saveFavorite}>
+          <Heart aria-hidden size={19} fill={favorite ? "currentColor" : "none"} />
         </button>
       </div>
-    </div>
+      <div className="flex flex-1 flex-col p-4 sm:p-5">
+        <p className="truncate text-xs font-semibold text-indigo-700 dark:text-indigo-300">{category}</p>
+        <h3 className="mt-2 mb-4 text-base leading-snug font-bold tracking-tight group-hover:text-indigo-700 dark:group-hover:text-indigo-300">
+          <Link className="after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:rounded-2xl focus-visible:after:ring-3 focus-visible:after:ring-indigo-500 focus-visible:after:ring-inset" to={href}>
+            <span className="line-clamp-2 wrap-anywhere" title={quiz.title}>{quiz.title}</span>
+          </Link>
+        </h3>
+        <div className="mt-auto flex flex-wrap items-center gap-x-4 gap-y-2 text-xs font-medium text-slate-600 dark:text-slate-300">
+          <span className="inline-flex items-center gap-1.5"><Files size={15} aria-hidden />{count} câu</span>
+          {quiz.timeLimit ? <span className="inline-flex items-center gap-1.5"><Clock3 size={15} aria-hidden />{quiz.timeLimit} phút</span> : null}
+          {quiz._count?.attempts != null && <span className="inline-flex items-center gap-1.5"><Users size={15} aria-hidden />{quiz._count.attempts} lượt</span>}
+        </div>
+        <div className="mt-4 flex items-center gap-2 border-t border-slate-100 pt-3 text-xs font-medium text-slate-600 dark:border-slate-800 dark:text-slate-300">
+          <BookOpen size={16} aria-hidden className="shrink-0" />
+          <span className="truncate">{quiz.author?.name || "Chưa có tên tác giả"}</span>
+          <ArrowUpRight aria-hidden size={18} className="ml-auto shrink-0 text-indigo-600 dark:text-indigo-300" />
+        </div>
+      </div>
+    </article>
   );
-};
-
+}

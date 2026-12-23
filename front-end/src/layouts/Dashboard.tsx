@@ -6,16 +6,18 @@ import { MobileBottomNav } from "../components/layout/sidebar/MobileBottomNav";
 import { SidebarProvider, useSidebar } from "../components/layout/sidebar/SidebarContext";
 
 const DashboardLayoutContent: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { isCollapsed } = useSidebar();
+  const { isCollapsed, isMobileOpen } = useSidebar();
 
   return (
-    <div className="min-h-screen flex bg-white dark:bg-[#090D1A] text-slate-900 dark:text-slate-100 antialiased transition-colors duration-200 overflow-x-hidden">
+    <div className="min-h-screen flex bg-slate-50 dark:bg-[#090D1A] text-slate-900 dark:text-slate-100 antialiased transition-colors duration-200 overflow-x-clip">
+      <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-40 focus:rounded-lg focus:bg-indigo-700 focus:p-3 focus:text-white">Đến nội dung chính</a>
       {/* 1. Sidebar bên trái (Desktop hiển thị cố định, Mobile là ngăn kéo vuốt trượt) */}
       <Sidebar />
 
       {/* 2. Main Layout bên phải (tự động điều chỉnh khoảng lề theo trạng thái sidebar) */}
       <div
-        className={`flex-1 flex flex-col min-w-0 overflow-x-hidden transition-all duration-300 ease-in-out ${
+        inert={isMobileOpen}
+        className={`flex-1 flex flex-col min-w-0 overflow-x-clip transition-[margin] duration-300 ease-in-out ${
           isCollapsed ? "lg:ml-20" : "lg:ml-64"
         }`}
       >
@@ -23,14 +25,14 @@ const DashboardLayoutContent: React.FC<{ children: React.ReactNode }> = ({ child
         <Header />
 
         {/* Nội dung trang (có padding đáy pb-20 trên mobile để không bị che bởi Bottom Nav) */}
-        <main className="flex-1 py-6 pb-20 lg:pb-6">{children}</main>
+        <main id="main-content" className="flex-1 py-4 sm:py-6">{children}</main>
 
         {/* Footer */}
         <Footer />
       </div>
 
       {/* 3. Thanh điều hướng cố định dưới đáy màn hình trên Mobile */}
-      <MobileBottomNav />
+      {!isMobileOpen && <MobileBottomNav />}
     </div>
   );
 };

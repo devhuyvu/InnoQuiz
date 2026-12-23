@@ -39,7 +39,10 @@ const updateStudentStatus = async (req, res, next) => {
   try {
     const { id } = req.params;
     const { status } = req.body;
-    const updated = await adminService.updateStudentStatus(id, status);
+    const updated = await adminService.updateStudentStatus(req.user, id, status, {
+      ip: req.ip,
+      userAgent: req.get("user-agent"),
+    });
     res.status(StatusCodes.OK).json({
       success: true,
       message: `Cập nhật trạng thái tài khoản thành ${updated.status} thành công!`,

@@ -196,7 +196,6 @@ export default function PetScene({
           type="button"
           onClick={() => celebrate.current()}
           className="absolute bottom-0 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-white/90 min-h-11 px-4 py-2 text-xs font-medium text-indigo-700 shadow-sm focus-visible:outline-2 focus-visible:outline-indigo-600 dark:bg-slate-800 dark:text-indigo-200"
-          aria-label="Chơi với pet"
         >
           Chạm để chơi
         </button>

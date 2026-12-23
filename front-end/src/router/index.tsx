@@ -16,12 +16,9 @@ import QuizDetailPage from "../features/quizzes/pages/QuizDetailPage";
 import QuizTakingPage from "../features/quizzes/pages/QuizTakingPage";
 import QuizResultPage from "../features/quizzes/pages/QuizResultPage";
 import PetsPage from "../features/pet/PetsPage";
-import CreateQuizPage from "../features/quiz-builder/pages/CreateQuizPage";
-import EditQuizPage from "../features/quiz-builder/pages/EditQuizPage";
 import MyQuizzesPage from "../features/quizzes/pages/MyQuizzesPage";
 import MyProgressPage from "../features/quizzes/pages/MyProgressPage";
 import WrongAnswersPage from "../features/quizzes/pages/WrongAnswersPage";
-import PdfConverterPage from "../features/tools/pages/PdfConverterPage";
 import Notfound from "../components/layout/Notfound";
 import ForgotPasswordPage from "../features/auth/pages/ForgotPasswordPage";
 import FavoritesPage from "../features/community/pages/FavoritesPage";
@@ -37,8 +34,6 @@ import RoleRoute from "../components/auth/RoleRoute";
 import AdminLayout from "../layouts/AdminLayout";
 import TeacherLayout from "../layouts/TeacherLayout";
 import AdminDashboardPage from "../features/admin/pages/AdminDashboardPage";
-import MajorsManagementPage from "../features/admin/pages/MajorsManagementPage";
-import ClassesManagementPage from "../features/admin/pages/ClassesManagementPage";
 import ClassDetailPage from "../features/admin/pages/ClassDetailPage";
 import SubjectsManagementPage from "../features/admin/pages/SubjectsManagementPage";
 import StudentsManagementPage from "../features/admin/pages/StudentsManagementPage";
@@ -52,6 +47,11 @@ import TeacherDashboardPage from "../features/teacher/pages/TeacherDashboardPage
 
 import TeacherStudentsPage from "../features/teacher/pages/TeacherStudentsPage";
 import TeacherQuizzesPage from "../features/teacher/pages/TeacherQuizzesPage";
+
+const loadEditQuiz = async () => {
+  const { default: EditQuizPage } = await import("../features/quiz-builder/pages/EditQuizPage");
+  return { Component: () => <PrivateRoute><EditQuizPage /></PrivateRoute> };
+};
 
 const router = createBrowserRouter([
   { path: "/forgot-password", element: <ForgotPasswordPage /> },
@@ -226,27 +226,18 @@ const router = createBrowserRouter([
   { path: "/feature-requests", element: <DashboardLayout><FeatureRequestsPage /></DashboardLayout> },
   {
     path: "/create-quiz",
-    element: (
-      <PrivateRoute>
-        <CreateQuizPage />
-      </PrivateRoute>
-    ),
+    lazy: async () => {
+      const { default: CreateQuizPage } = await import("../features/quiz-builder/pages/CreateQuizPage");
+      return { Component: () => <PrivateRoute><CreateQuizPage /></PrivateRoute> };
+    },
   },
   {
     path: "/quizzes/:id/edit",
-    element: (
-      <PrivateRoute>
-        <EditQuizPage />
-      </PrivateRoute>
-    ),
+    lazy: loadEditQuiz,
   },
   {
     path: "/quiz/:id/edit",
-    element: (
-      <PrivateRoute>
-        <EditQuizPage />
-      </PrivateRoute>
-    ),
+    lazy: loadEditQuiz,
   },
   {
     path: "/my-quizzes",
@@ -258,7 +249,7 @@ const router = createBrowserRouter([
   },
   {
     path: "/converter",
-    element: <PdfConverterPage />,
+    lazy: async () => ({ Component: (await import("../features/tools/pages/PdfConverterPage")).default }),
   },
   {
     path: "/tools/pdf-converter",
@@ -275,8 +266,8 @@ const router = createBrowserRouter([
       { index: true, element: <AdminDashboardPage /> },
       // Quản lý đào tạo
       { path: "faculties", element: <WorkspacePage section="faculties" /> },
-      { path: "majors", element: <MajorsManagementPage /> },
-      { path: "classes", element: <ClassesManagementPage /> },
+      { path: "majors", lazy: async () => ({ Component: (await import("../features/admin/pages/MajorsManagementPage")).default }) },
+      { path: "classes", lazy: async () => ({ Component: (await import("../features/admin/pages/ClassesManagementPage")).default }) },
       { path: "classes/:id", element: <ClassDetailPage /> },
       { path: "subjects", element: <SubjectsManagementPage /> },
       // Người dùng

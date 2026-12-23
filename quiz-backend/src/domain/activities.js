@@ -63,8 +63,12 @@ export function validateActivity(input) {
     academicClassId: input.academicClassId || null,
   };
 }
+export function canManageActivity(activity, user) {
+  return user.role === 'ADMIN' || (user.role === 'TEACHER' && activity.teacherId === user.id);
+}
+
 export function assertActivityMembership(activity,user) {
-  if(user.role==='ADMIN'||activity.teacherId===user.id)return;
+  if (canManageActivity(activity, user)) return;
   if((activity.academicClassId&&activity.academicClassId!==user.classId)||(activity.classId&&!activity.studyClass?.members?.length)) throw new ApiError(403,'Bạn chưa tham gia lớp của hoạt động này');
 }
 export function assertActivityOpen(activity, now = new Date()) {

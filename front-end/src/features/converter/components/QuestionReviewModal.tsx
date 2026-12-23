@@ -141,11 +141,13 @@ export const QuestionReviewModal: React.FC<QuestionReviewModalProps> = ({
     });
   };
 
+  const dialogRef = React.useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    if (initialSearchQuery) {
-      setSearchQuery(initialSearchQuery);
-    }
-  }, [initialSearchQuery]);
+    const dialog = dialogRef.current;
+    if (!dialog || !isOpen) return;
+    dialog.showModal();
+    return () => dialog.close();
+  }, [isOpen]);
 
   // Phân tách dòng văn bản gốc 1 lần duy nhất để tối ưu hiệu năng (tránh đơ lag khi gõ phím)
   const rawLines = useMemo(() => {
@@ -207,12 +209,12 @@ export const QuestionReviewModal: React.FC<QuestionReviewModalProps> = ({
           // Câu hỏi có 5 đáp án (A, B, C, D, E): cần kiểm tra và sửa/xóa đáp án thừa nếu có
           status = "NEEDS_REVIEW";
           warningText = `Câu hỏi có ${q.answers.length} đáp án (A, B, C, D, E...). Hãy kiểm tra và sửa hoặc xóa đáp án thừa nếu cần.`;
+        } else if (nq?.parseStatus === "NEEDS_REVIEW" && !isDismissed5Options) {
+          status = "NEEDS_REVIEW";
+          warningText = nq.warnings?.[0] || "Câu hỏi cần xem lại cấu trúc đáp án.";
         } else if (!hasCorrect) {
           status = "WAITING";
           warningText = "Chưa chọn đáp án đúng cho câu hỏi này.";
-        } else if (nq?.parseStatus === "NEEDS_REVIEW" && !hasCorrect) {
-          status = "NEEDS_REVIEW";
-          warningText = nq.warnings?.[0] || "Câu hỏi cần xem lại cấu trúc đáp án.";
         }
 
         const rawSnippet =
@@ -282,6 +284,8 @@ export const QuestionReviewModal: React.FC<QuestionReviewModalProps> = ({
       if (hasSearch) {
         const q = searchQuery.toLowerCase().trim();
         const orderNum = String(item.question.order || item.questionIndex);
+        const exactNumber = q.match(/^c[aâ]u\s+(\d+)$/);
+        if (exactNumber) return orderNum === exactNumber[1];
         const inOrder =
           orderNum.includes(q) ||
           `câu ${orderNum}`.includes(q) ||
@@ -296,7 +300,7 @@ export const QuestionReviewModal: React.FC<QuestionReviewModalProps> = ({
 
       return true;
     });
-  }, [allIssues, filterType, searchQuery]);
+  }, [allIssues, filterType, searchQuery, editedQuestionIds]);
 
   const handleCopySnippet = (qTempId: string, text: string) => {
     if (!text) return;
@@ -308,7 +312,7 @@ export const QuestionReviewModal: React.FC<QuestionReviewModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/70 backdrop-blur-xs animate-in fade-in duration-200">
+    <dialog ref={dialogRef} onCancel={onClose} aria-labelledby="review-title" className="m-auto w-full max-w-5xl rounded-2xl bg-transparent p-0 text-inherit backdrop:bg-slate-900/70">
       <div className="relative w-full max-w-5xl max-h-[94vh] flex flex-col bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800 bg-linear-to-r from-amber-500/10 via-indigo-500/5 to-transparent shrink-0">
@@ -317,8 +321,8 @@ export const QuestionReviewModal: React.FC<QuestionReviewModalProps> = ({
               <AlertTriangle className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
-                Kiểm tra & Hoàn thiện câu hỏi trước khi tạo đề thi
+              <h2 id="review-title" className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
+                Kiểm tra câu hỏi
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 {totalUnresolved > 0
@@ -330,6 +334,7 @@ export const QuestionReviewModal: React.FC<QuestionReviewModalProps> = ({
           <button
             type="button"
             onClick={onClose}
+            aria-label="Đóng bảng kiểm tra"
             className="p-2 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -450,6 +455,7 @@ export const QuestionReviewModal: React.FC<QuestionReviewModalProps> = ({
             <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
+              aria-label="Tìm theo số câu hoặc từ khóa"
               placeholder="Tìm câu số (vd: Câu 17), từ khóa..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
@@ -458,6 +464,7 @@ export const QuestionReviewModal: React.FC<QuestionReviewModalProps> = ({
             {searchQuery && (
               <button
                 type="button"
+                aria-label="Xóa từ khóa"
                 onClick={() => setSearchQuery("")}
                 className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
               >
@@ -666,7 +673,8 @@ export const QuestionReviewModal: React.FC<QuestionReviewModalProps> = ({
                         </div>
 
                         <textarea
-                          rows={2}
+                          aria-label={`Nội dung câu ${item.questionIndex}`}
+                          rows={Math.min(10, Math.max(3, Math.ceil(q.content.length / 55) + 2))}
                           value={q.content}
                           onChange={(e) => {
                             markAsEdited(qTempId);
@@ -747,6 +755,7 @@ export const QuestionReviewModal: React.FC<QuestionReviewModalProps> = ({
                                 {/* Nút tròn chọn đáp án đúng - LUÔN GIỮ CHỮ CÁI RÕ RÀNG */}
                                 <button
                                   type="button"
+                                  aria-pressed={isCorrect}
                                   onClick={() => {
                                     markAsEdited(qTempId);
                                     onToggleCorrectAnswer(qTempId, aIdx);
@@ -767,6 +776,7 @@ export const QuestionReviewModal: React.FC<QuestionReviewModalProps> = ({
 
                                 {/* Ô nhập/sửa nội dung đáp án - HỖ TRỢ XUỐNG DÒNG / CÂU DÀI */}
                                 <textarea
+                                  aria-label={`Đáp án ${letter} của câu ${item.questionIndex}`}
                                   rows={Math.max(
                                     1,
                                     Math.min(
@@ -895,6 +905,6 @@ export const QuestionReviewModal: React.FC<QuestionReviewModalProps> = ({
           </div>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 };

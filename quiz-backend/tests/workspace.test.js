@@ -1,10 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { accountChange, reviewedGrade, staffScope, csvCell } from '../src/domain/workspace.js';
+import { accountChange, reviewedGrade, staffScope, submissionScope, teachingStudentScope, csvCell } from '../src/domain/workspace.js';
 test('staff data is restricted to authored quizzes unless administrator', () => {
     assert.deepEqual(staffScope({ id: 't', role: 'TEACHER' }), { authorId: 't' });
     assert.deepEqual(staffScope({ id: 'a', role: 'ADMIN' }), {});
     assert.throws(() => staffScope({ id: 's', role: 'STUDENT' }));
+});
+test('teaching lists follow real classes and another host retains its own submissions', () => {
+    assert.deepEqual(teachingStudentScope('t'), {
+        role: { in: ['STUDENT', 'USER'] },
+        OR: [
+            { studyMemberships: { some: { studyClass: { teacherId: 't' } } } },
+            { academicClass: { activities: { some: { teacherId: 't' } } } },
+        ],
+    });
+    assert.deepEqual(submissionScope({ id: 't', role: 'TEACHER' }), { OR: [
+        { activity: { teacherId: 't' } },
+        { activityId: null, quiz: { authorId: 't' } },
+    ] });
+    assert.deepEqual(submissionScope({ id: 'a', role: 'ADMIN' }), {});
+    assert.throws(() => submissionScope({ id: 's', role: 'STUDENT' }), { statusCode: 403 });
 });
 test('account changes protect self and the last active administrator', () => {
     const admin = { id: 'a', role: 'ADMIN', status: 'ACTIVE' };

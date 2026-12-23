@@ -2,7 +2,7 @@ import { prisma, databaseSchema } from "../config/DB.js";
 import { quizVisibility, assertQuizDefinitionEditable } from '../domain/quiz-integrity.js';
 import { StatusCodes } from "http-status-codes";
 import ApiError from "../utils/ApiError.js";
-import { storageService } from "./storage/storage.service.js";
+import { isQuizMediaKey, storageService } from "./storage/storage.service.js";
 
 export function createQuizService(prismaClient = prisma) {
   const prisma = prismaClient;
@@ -11,20 +11,20 @@ export function createQuizService(prismaClient = prisma) {
    * Lấy danh sách bài thi đã xuất bản (PUBLISHED) có phân trang, tìm kiếm và lọc danh mục (cho trang công khai /quiz)
    */
   async getAllQuizzes({ page = 1, limit = 10, search, categoryId, majorId, currentUser }) {
-    const pageNum = Math.max(1, parseInt(page, 10) || 1);
-    const limitNum = Math.max(1, parseInt(limit, 10) || 10);
+    const pageNum = Math.min(100000, Math.max(1, parseInt(page, 10) || 1));
+    const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 10));
     const skip = (pageNum - 1) * limitNum;
+    const keyword = typeof search === "string" ? search.trim() : "";
+    const match = { contains: keyword, mode: "insensitive" };
 
     const where = {
       status: "PUBLISHED",
-      ...quizVisibility(currentUser,majorId),
+      // Keep the search alternatives separate from the role and major alternatives.
+      AND: [
+        quizVisibility(currentUser, majorId),
+        ...(keyword ? [{ OR: [{ title: match }, { category: { name: match } }] }] : []),
+      ],
       ...(categoryId && { categoryId }),
-      ...(search && {
-        title: {
-          contains: search.trim(),
-          mode: "insensitive",
-        },
-      }),
     };
 
     const [items, total] = await Promise.all([
@@ -71,9 +71,7 @@ export function createQuizService(prismaClient = prisma) {
             },
           },
         },
-        orderBy: {
-          createdAt: "desc",
-        },
+        orderBy: [{ createdAt: "desc" }, { id: "asc" }],
       }),
       prisma.quiz.count({ where }),
     ]);
@@ -287,7 +285,7 @@ export function createQuizService(prismaClient = prisma) {
    * Có hỗ trợ tạo kèm danh sách Phần (Sections) & câu hỏi trong Prisma transaction
    */
   async createQuiz(authorId, data) {
-    const { title, description, coverUrl, coverKey, categoryId, timeLimit, questions, sections } = data;
+    const { title, description, coverUrl, categoryId, timeLimit, questions, sections } = data;
 
     if (!title || typeof title !== "string" || title.trim().length < 3) {
       throw new ApiError(
@@ -315,7 +313,6 @@ export function createQuizService(prismaClient = prisma) {
           title: cleanTitle,
           description: description?.trim() || null,
           coverUrl: coverUrl || null,
-          coverKey: coverKey || null,
           authorId,
           categoryId: categoryId || null,
           status: "DRAFT",
@@ -491,7 +488,8 @@ export function createQuizService(prismaClient = prisma) {
           ...(title !== undefined && { title: title.trim() }),
           ...(description !== undefined && { description: description?.trim() || null }),
           ...(coverUrl !== undefined && { coverUrl: coverUrl || null }),
-          ...(coverKey !== undefined && { coverKey: coverKey || null }),
+          // Máy chủ gán khóa tệp khi tải ảnh bìa. Trình sửa chỉ có thể gỡ ảnh.
+          ...(coverKey === null && { coverKey: null }),
           ...(categoryId !== undefined && { categoryId: categoryId || null }),
           ...(timeLimit !== undefined && { timeLimit: cleanTimeLimit }),
           ...(data.majorScope !== undefined && {
@@ -754,7 +752,7 @@ export function createQuizService(prismaClient = prisma) {
     // 8. Dọn dẹp sạch sẽ toàn bộ tệp tin ảnh vật lý trên ổ cứng (cover, câu hỏi, đáp án, và thư mục storage/quizzes/{id})
     try {
       for (const key of mediaKeysToDelete) {
-        await storageService.delete(key);
+        if (isQuizMediaKey(key, id)) await storageService.delete(key);
       }
       await storageService.deleteDirectory(`quizzes/${id}`);
     } catch (cleanupErr) {

@@ -2,7 +2,13 @@ import { StatusCodes } from "http-status-codes";
 import { prisma } from "../config/DB.js";
 import { changeAccountPassword } from './accountPassword.service.js';
 import ApiError from "../utils/ApiError.js";
-import { profileUpdateFields } from '../domain/profile.js';
+import { profileUpdateFields, validateAcademicUpdate } from '../domain/profile.js';
+
+const profileSelect = {
+  id: true, email: true, name: true, studentCode: true, avatar: true, role: true, createdAt: true,
+  majorId: true, major: { select: { id: true, code: true, name: true } },
+  classId: true, academicClass: { select: { id: true, code: true, name: true, cohort: true } },
+};
 
 const getMyProfile = async (jwtDecoded) => {
   if (!jwtDecoded?.id) {
@@ -12,35 +18,7 @@ const getMyProfile = async (jwtDecoded) => {
     );
   }
 
-  const userInfo = await prisma.user.findUnique({
-    where: { id: jwtDecoded.id },
-    select: {
-      id: true,
-      email: true,
-      name: true,
-      studentCode: true,
-      avatar: true,
-      role: true,
-      majorId: true,
-      major: {
-        select: {
-          id: true,
-          code: true,
-          name: true,
-        },
-      },
-      classId: true,
-      academicClass: {
-        select: {
-          id: true,
-          code: true,
-          name: true,
-          cohort: true,
-        },
-      },
-      createdAt: true,
-    },
-  });
+  const userInfo = await prisma.user.findUnique({ where: { id: jwtDecoded.id }, select: profileSelect });
 
   if (!userInfo) {
     throw new ApiError(
@@ -52,7 +30,7 @@ const getMyProfile = async (jwtDecoded) => {
   return userInfo;
 };
 
-const updateProfile = async (jwtDecoded, payload) => {
+const updateProfile = async (jwtDecoded, payload, { requireNewClass = false } = {}) => {
   if (!jwtDecoded?.id) {
     throw new ApiError(
       StatusCodes.UNAUTHORIZED,
@@ -76,104 +54,31 @@ const updateProfile = async (jwtDecoded, payload) => {
     dataToUpdate.name = dataToUpdate.name.trim();
   }
 
-  if (dataToUpdate.studentCode !== undefined) {
-    const cleanCode = String(dataToUpdate.studentCode || "").trim();
-    if (cleanCode) {
-      const duplicate = await prisma.user.findFirst({
-        where: {
-          studentCode: cleanCode,
-          id: { not: jwtDecoded.id },
-        },
-      });
-      if (duplicate) {
-        throw new ApiError(
-          StatusCodes.CONFLICT,
-          `Mã sinh viên ${cleanCode} đã được sử dụng bởi tài khoản khác.`,
-        );
-      }
-      dataToUpdate.studentCode = cleanCode;
-    } else {
-      dataToUpdate.studentCode = null;
-    }
-  }
-
-  // Cập nhật Ngành đào tạo
-  if (dataToUpdate.majorId !== undefined) {
-    if (dataToUpdate.majorId && String(dataToUpdate.majorId).trim()) {
-      const major = await prisma.major.findUnique({
-        where: { id: String(dataToUpdate.majorId).trim() },
-      });
-      if (!major) {
-        throw new ApiError(StatusCodes.BAD_REQUEST, "Ngành học không tồn tại.");
-      }
-      dataToUpdate.majorId = major.id;
-    } else {
-      dataToUpdate.majorId = null;
-    }
-  }
-
-  // Cập nhật Lớp học phần
-  if (dataToUpdate.classId !== undefined) {
-    if (dataToUpdate.classId && String(dataToUpdate.classId).trim()) {
-      const academicClass = await prisma.academicClass.findUnique({
-        where: { id: String(dataToUpdate.classId).trim() },
-      });
-      if (!academicClass) {
-        throw new ApiError(StatusCodes.BAD_REQUEST, "Lớp học phần không tồn tại.");
-      }
-
-      const currentMajorId =
-        dataToUpdate.majorId ||
-        (await prisma.user.findUnique({ where: { id: jwtDecoded.id } }))?.majorId;
-
-      if (currentMajorId && academicClass.majorId !== currentMajorId) {
-        throw new ApiError(
-          StatusCodes.BAD_REQUEST,
-          "Lớp học phần không thuộc ngành học đã chọn.",
-        );
-      }
-
-      dataToUpdate.classId = academicClass.id;
-      if (!dataToUpdate.majorId) {
-        dataToUpdate.majorId = academicClass.majorId;
-      }
-    } else {
-      dataToUpdate.classId = null;
-    }
-  }
-
-  const updatedUser = await prisma.user.update({
-    where: { id: jwtDecoded.id },
-    data: dataToUpdate,
-    select: {
-      id: true,
-      email: true,
-      name: true,
-      studentCode: true,
-      avatar: true,
-      role: true,
-      majorId: true,
-      major: {
-        select: {
-          id: true,
-          code: true,
-          name: true,
-        },
+  const where = { id: jwtDecoded.id };
+  if (['studentCode', 'majorId', 'classId'].some(key => key in dataToUpdate)) {
+    const user = await prisma.user.findUnique({
+      where,
+      select: {
+        role: true, majorId: true, classId: true, studentCode: true,
+        academicClass: { select: { majorId: true } },
       },
-      classId: true,
-      academicClass: {
-        select: {
-          id: true,
-          code: true,
-          name: true,
-          cohort: true,
-        },
-      },
-      createdAt: true,
-    },
-  });
+    });
+    if (!user) throw new ApiError(404, "Không tìm thấy tài khoản.");
+    if (requireNewClass && user.classId) {
+      throw new ApiError(400, "Bạn đã được gán lớp. Việc chuyển lớp do quản trị viên thực hiện.", [], "CLASS_ALREADY_ASSIGNED");
+    }
+    await validateAcademicUpdate(prisma, user, dataToUpdate);
+    // Từ chối ghi đè khi lớp, vai trò hay mã sinh viên vừa được cập nhật ở phiên khác.
+    Object.assign(where, { role: user.role, majorId: user.majorId, classId: user.classId, studentCode: user.studentCode });
+  }
 
-  return updatedUser;
+  try {
+    return await prisma.user.update({ where, data: dataToUpdate, select: profileSelect });
+  } catch (error) {
+    if (error.code === 'P2002') throw new ApiError(409, "Mã sinh viên đã được sử dụng.");
+    if (error.code === 'P2025') throw new ApiError(409, "Hồ sơ đã thay đổi. Hãy tải lại trang.");
+    throw error;
+  }
 };
 
 const changePassword = (jwtDecoded, newPassword, currentPassword) =>
@@ -187,19 +92,12 @@ const deleteAccount = async (jwtDecoded) => {
     );
   }
 
-  const userExist = await prisma.user.findUnique({
-    where: { id: jwtDecoded.id },
-  });
-
-  if (!userExist) {
-    throw new ApiError(
-      StatusCodes.NOT_FOUND,
-      "Tài khoản không tồn tại hoặc đã bị xoá",
-    );
+  if (jwtDecoded.role === "ADMIN") {
+    throw new ApiError(StatusCodes.FORBIDDEN, "Cần chuyển quyền quản trị trước khi xóa tài khoản.");
   }
 
   await prisma.user.delete({
-    where: { id: jwtDecoded.id },
+    where: { id: jwtDecoded.id, role: { not: "ADMIN" } },
   });
   return { message: "Xoá tài khoản thành công" };
 };

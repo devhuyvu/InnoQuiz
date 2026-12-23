@@ -5,7 +5,9 @@ import bcrypt from 'bcrypt';
 import { createPasswordRecoveryService } from '../src/services/passwordRecovery.service.js';
 import { validateSessionUser, validateRefreshSession } from '../src/services/sessionValidation.service.js';
 import { changeAccountPassword } from '../src/services/accountPassword.service.js';
-import { profileUpdateFields } from '../src/domain/profile.js';
+import { profileUpdateFields, validateAcademicUpdate } from '../src/domain/profile.js';
+import { getUserById } from '../src/services/user.service.js';
+import { requireRole } from '../src/middlewares/authMiddleware.js';
 
 const digest = value => createHash('sha256').update(value).digest('hex');
 function fixture() {
@@ -119,4 +121,52 @@ test('profile password change requires current password and invalidates all sess
 test('profile updates cannot bypass email verification or elevate a role', () => {
   assert.throws(() => profileUpdateFields({ email: 'attacker@example.com', name: 'Name' }), { statusCode: 400 });
   assert.deepEqual(profileUpdateFields({ name: 'Name', role: 'ADMIN', password: 'attack' }), { name: 'Name' });
+});
+
+test('access checks use current role, major and class even when assignments were removed', async () => {
+  const db = {
+    user: { findUnique: async () => ({ id: 'u', role: 'USER', status: 'ACTIVE', emailVerified: true, majorId: null, classId: null }) },
+    userSession: { findFirst: async () => ({ id: 's' }) },
+  };
+  const actor = await validateSessionUser(db, { id: 'u', sessionId: 's', role: 'ADMIN', majorId: 'old', classId: 'old' });
+  assert.equal(actor.role, 'STUDENT');
+  assert.equal(actor.majorId, null);
+  assert.equal(actor.classId, null);
+});
+
+test('role gates deny anonymous, unknown and mismatched roles, preserving legacy students', () => {
+  const portals = ['STUDENT', 'TEACHER', 'ADMIN'];
+  for (const portal of portals) {
+    for (const role of [null, 'USER', ...portals, 'UNKNOWN']) {
+      const user = role ? { role } : null;
+      const expected = !user ? 401 : (role === 'USER' ? 'STUDENT' : role) === portal ? 200 : 403;
+      let status;
+      requireRole(portal)({ user }, {}, error => { status = error?.statusCode || 200; });
+      assert.equal(status, expected, String(role) + ' → ' + portal);
+    }
+  }
+});
+
+test('legacy profile lookup rejects unrelated students and teachers before reading data', async () => {
+  for (const role of ['USER', 'STUDENT', 'TEACHER']) {
+    await assert.rejects(getUserById('other', { id: 'me', role }), { statusCode: 403 });
+  }
+});
+
+test('self-service can fill a vacant class only when it accepts students from the assigned major', async () => {
+  const user = { role: 'STUDENT', majorId: 'm', studentCode: '001', classId: null };
+  const active = { status: 'ACTIVE', allowRegistration: true, majorId: 'm' };
+  const db = { academicClass: { findUnique: async () => active }, major: { findUnique: async () => active } };
+  await validateAcademicUpdate(db, user, { studentCode: '001', majorId: 'm', classId: 'c' });
+  await validateAcademicUpdate(db, { role: 'USER' }, { studentCode: '001', majorId: 'm', classId: 'c' });
+  for (const role of ['TEACHER', 'ADMIN']) {
+    await assert.rejects(validateAcademicUpdate(db, { ...user, role }, { classId: 'c' }), { statusCode: 403 });
+  }
+  for (const patch of [{ majorId: 'other' }, { studentCode: '002' }, { classId: 'other' }]) {
+    await assert.rejects(validateAcademicUpdate(db, { ...user, classId: 'c' }, patch), { statusCode: 403 });
+  }
+  for (const patch of [{ allowRegistration: false }, { status: 'INACTIVE' }, { majorId: 'foreign' }]) {
+    db.academicClass.findUnique = async () => ({ ...active, ...patch });
+    await assert.rejects(validateAcademicUpdate(db, user, { classId: 'c' }), { statusCode: 400 });
+  }
 });
