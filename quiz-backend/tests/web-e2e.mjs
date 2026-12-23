@@ -102,10 +102,10 @@ try {
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-    const result = await response.json();
-    assert.equal(
-      response.status,
-      status,
+    const result = response.status === 204 ? {} : await response.json();
+    const allowedStatuses = Array.isArray(status) ? status : [status];
+    assert.ok(
+      allowedStatuses.includes(response.status),
       `${method} ${path}: ${JSON.stringify(result)}`,
     );
     return result.data ?? result;
@@ -168,6 +168,51 @@ try {
     });
     assert.equal((await request("/teacher/students", { role: "TEACHER" })).total, 0);
   });
+  const announcement = { id: randomUUID(), title: "E2E system bulletin", message: "Thông báo bảo trì\nHệ thống mở lại lúc 8 giờ." };
+  await check("system broadcast is admin-only and account receipt changes stay private", async () => {
+    const path = "/notifications/broadcasts";
+    const publish = (role, status, body = announcement) => request(path, { method: "POST", role, body, status });
+    await request("/notifications", { status: 401 });
+    await publish(undefined, 401);
+    await publish("STUDENT", 403);
+    await publish("TEACHER", 403);
+    await publish("ADMIN", 400, { ...announcement, message: " ".repeat(3) });
+    await publish("ADMIN", 400, { ...announcement, title: "A".repeat(121) });
+    const [sent, retried] = await Promise.all([
+      publish("ADMIN", [200, 201]),
+      publish("ADMIN", [200, 201]),
+    ]);
+    assert.equal(sent.id, announcement.id);
+    assert.deepEqual(retried, sent);
+    await publish("ADMIN", 200);
+    await publish("ADMIN", 409, { ...announcement, message: "Nội dung khác" });
+    assert.equal(await db.systemNotification.count(), 1);
+    assert.equal(await db.adminAuditLog.count({ where: { targetId: sent.id, action: "PUBLISH_SYSTEM_NOTIFICATION" } }), 1);
+    assert.equal(await db.systemNotificationReceipt.count(), 0);
+
+    const inbox = (role) => request("/notifications", { role });
+    const receipt = (role, action, ids, status = 204) => request("/notifications/receipts", {
+      role, method: "PATCH", body: { action, ids, userId: users.TEACHER.id }, status,
+    });
+    for (const role of ["STUDENT", "TEACHER", "ADMIN"]) {
+      const [item] = await inbox(role);
+      assert.deepEqual(item, { ...sent, isRead: false });
+    }
+    await receipt("STUDENT", "read", [randomUUID()], 404);
+    await receipt("STUDENT", "read", [sent.id, sent.id]);
+    assert.equal((await inbox("STUDENT"))[0].isRead, true);
+    assert.equal((await inbox("TEACHER"))[0].isRead, false);
+    await receipt("STUDENT", "dismiss", [sent.id]);
+    await receipt("STUDENT", "read", [sent.id]);
+    assert.equal((await inbox("STUDENT")).length, 0);
+    assert.equal((await inbox("TEACHER"))[0].isRead, false);
+    await Promise.all([
+      receipt("ADMIN", "read", [sent.id]),
+      receipt("ADMIN", "dismiss", [sent.id]),
+    ]);
+    assert.equal((await inbox("ADMIN")).length, 0);
+    assert.equal((await request(path, { role: "ADMIN" }))[0].id, sent.id);
+  });
   await check("registration records each explicit choice and verifies the email", async () => {
     const major = await db.major.findUniqueOrThrow({ where: { code: "E2E-CS" } });
     const academic = await db.academicClass.findUniqueOrThrow({ where: { code: "E2E-K30" } });
@@ -188,7 +233,9 @@ try {
     const otp = deliveries.find(message => message.to === form.email)?.otp;
     assert.ok(otp);
     await request("/auth/verify-email", { method: "POST", body: { email: form.email, otp } });
-    assert.ok((await request("/auth/login", { method: "POST", body: { email: form.email, password } })).userInfo.accessToken);
+    const login = await request("/auth/login", { method: "POST", body: { email: form.email, password } });
+    tokens.NEW_STUDENT = login.userInfo.accessToken;
+    assert.equal((await request("/notifications", { role: "NEW_STUDENT" }))[0].id, announcement.id);
   });
   await check(
     "favorites persist and repeated saves remain unique",

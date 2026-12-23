@@ -18,6 +18,7 @@ import {
   BarChart3,
   ScrollText,
   UserCog,
+  Megaphone,
 } from "lucide-react";
 import type { SidebarConfig, BreadcrumbMap } from "./types";
 
@@ -106,6 +107,7 @@ export const adminNavigation: SidebarConfig = {
     {
       label: "Báo cáo & Hệ thống",
       items: [
+        { label: "Thông báo hệ thống", path: "/admin/notifications", icon: Megaphone },
         { label: "Yêu cầu hỗ trợ", path: "/admin/support", icon: HelpCircle },
         { label: "Báo cáo tổng quan", path: "/admin/reports", icon: BarChart3 },
         {
@@ -145,4 +147,5 @@ export const adminBreadcrumbs: BreadcrumbMap = {
   "audit-log": "Nhật ký hoạt động",
   settings: "Cấu hình chung",
   support: "Yêu cầu hỗ trợ",
+  notifications: "Thông báo hệ thống",
 };

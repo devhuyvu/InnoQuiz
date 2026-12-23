@@ -289,6 +289,7 @@ const router = createBrowserRouter([
       { path: "audit-log", element: <AdminAuditLogPage /> },
       { path: "settings", element: <AdminSettingsPage /> },
       { path: "support", element: <SupportInboxPage /> },
+      { path: "notifications", lazy: async () => ({ Component: (await import("../features/admin/pages/AdminNotificationsPage")).default }) },
     ],
   },
   {

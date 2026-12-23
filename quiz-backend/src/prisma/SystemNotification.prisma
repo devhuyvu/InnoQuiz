@@ -1,0 +1,22 @@
+model SystemNotification {
+  id        String @id @db.Uuid
+  title     String @db.VarChar(120)
+  message   String @db.VarChar(2000)
+  createdBy String
+  createdAt DateTime @default(now())
+  receipts  SystemNotificationReceipt[]
+
+  @@index([createdAt, id])
+}
+
+model SystemNotificationReceipt {
+  notificationId String @db.Uuid
+  userId         String
+  read           Boolean @default(false)
+  dismissed      Boolean @default(false)
+  notification   SystemNotification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  user           User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([notificationId, userId])
+  @@index([userId])
+}
