@@ -97,6 +97,13 @@ with sync_playwright() as playwright:
     expect(page.locator("#exam-source")).to_have_value(re.compile("A river runs through the village"))
     expect(page.get_by_role("button", name="Đưa vào Tạo đề thi")).to_have_count(0)
 
+    file_input.set_input_files(fixtures / "colored-answers.pdf")
+    expect(page.get_by_text("1 phần · 9 câu hỏi", exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name=re.compile("Paris.*Tô vàng trong PDF"))).to_have_attribute("aria-pressed", "true")
+    expect(page.get_by_role("button", name=re.compile("Parrot.*Đánh dấu đỏ trong PDF"))).to_have_attribute("aria-pressed", "true")
+    expect(page.get_by_role("button", name=re.compile("The first choice.*Tô vàng trong PDF"))).to_have_attribute("aria-pressed", "false")
+    expect(page.get_by_role("button", name=re.compile("The second choice.*Đánh dấu đỏ trong PDF"))).to_have_attribute("aria-pressed", "false")
+
     file_input.set_input_files(fixtures / "reading.pdf")
     expect(page.get_by_text("1 phần · 3 câu hỏi", exact=True)).to_be_visible()
     expect(page.locator("main p").filter(has_text=passage)).to_have_count(2)

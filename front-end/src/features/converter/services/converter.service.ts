@@ -23,6 +23,7 @@ import {
   type DocumentParseAudit,
   type SourceOptionMarker,
   type OptionMode,
+  type PdfAnswerMark,
   PARSER_VERSION,
 } from "../types/converter.types";
 import {
@@ -60,6 +61,8 @@ interface RawCandidateLine {
   source?: SourcePosition;
   blockId?: string;
   page?: number;
+  pdfAnswerMarks?: PdfAnswerMark[];
+  numberedCode?: boolean;
 }
 
 interface RawQuestionCandidate {
@@ -71,6 +74,7 @@ interface RawQuestionCandidate {
   sectionOrder: number;
   lines: RawCandidateLine[];
   media: NormalizedMedia[];
+  nextCodeLine?: number;
   pendingMetadata?: {
     sourceNumber?: number;
     answerMode?: string;
@@ -314,8 +318,15 @@ function partitionDocumentCandidates(
     const decoded = decodeLegacyEncodedLineBreaks(block.content);
     const sanitizedBlock = sanitizeControlCharacters(decoded);
     const lines = sanitizedBlock.split("\n");
+    const colorMarks = new Map<number, PdfAnswerMark[]>();
+    for (const mark of block.pdfAnswerMarks ?? []) {
+      const row = colorMarks.get(mark.lineIndex) ?? [];
+      row.push(mark);
+      colorMarks.set(mark.lineIndex, row);
+    }
 
-    for (const rawLine of lines) {
+    for (const [lineIndex, rawLine] of lines.entries()) {
+      const pdfAnswerMarks = colorMarks.get(lineIndex);
       const sanitized = rawLine.trim();
       if (!sanitized) continue;
 
@@ -434,6 +445,23 @@ function partitionDocumentCandidates(
 
       // Numeric Question Start: 1) ... or 94) ...
       const numStartMatch = sanitized.match(NUMERIC_START_REGEX);
+      if (block.sourceFormat === "PDF" && currentCandidate && numStartMatch?.[2] === ".") {
+        const index = Number(numStartMatch[1]);
+        const body = numStartMatch[3];
+        const startsCode = index === 1 && (isCodeLine(body) || /^try\s*\{?\s*$/.test(body));
+        if (startsCode || index === currentCandidate.nextCodeLine) {
+          currentCandidate.nextCodeLine = index + 1;
+          currentCandidate.lines.push({
+            rawText: rawLine,
+            sanitized,
+            numberedCode: true,
+            source: { page: block.page, blockIndex: block.order },
+            blockId: block.id,
+          });
+          continue;
+        }
+      }
+      if (currentCandidate) currentCandidate.nextCodeLine = undefined;
       if (numStartMatch && !/^[A-Ha-h]\s*[.):-]/.test(sanitized) && !isOptionLine(sanitized)) {
         flushCandidate();
         const sourceNum = Number(numStartMatch[1]);
@@ -480,6 +508,7 @@ function partitionDocumentCandidates(
               {
                 rawText: rawLine,
                 sanitized,
+                pdfAnswerMarks,
                 source: { page: block.page, blockIndex: block.order },
                 blockId: block.id,
                 page: block.page,
@@ -499,6 +528,7 @@ function partitionDocumentCandidates(
         currentCandidate.lines.push({
           rawText: rawLine,
           sanitized,
+          pdfAnswerMarks,
           source: { page: block.page, blockIndex: block.order },
           blockId: block.id,
           page: block.page,
@@ -547,6 +577,7 @@ function parseQuestionCandidate(
 
   for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
     const lObj = lines[lineIdx];
+    if (lObj.numberedCode) continue;
     const text = lObj.sanitized;
 
     // a. EduQuiz option: *TA(1,1)=“A”
@@ -687,6 +718,11 @@ function parseQuestionCandidate(
       const line = lObj.sanitized;
       const raw = lObj.rawText;
 
+      if (lObj.numberedCode) {
+        codeLines.push(raw);
+        continue;
+      }
+
       const codeStart = looksLikeCodeStart(line);
       if (!inCode && (codeStart.isCode || (line === "{" && textLines.length > 0))) {
         inCode = true;
@@ -748,6 +784,7 @@ function parseQuestionCandidate(
       contentParts: string[];
       isCode: boolean;
       blockIds: string[];
+      colorMark?: PdfAnswerMark;
     }
     const parsedOptions: MutableOptAcc[] = [];
     let currentOpt: MutableOptAcc | null = null;
@@ -797,6 +834,7 @@ function parseQuestionCandidate(
           parsedOptions.push({
             label,
             hasStar,
+            colorMark: lObj.pdfAnswerMarks?.find((mark) => mark.label === label),
             contentParts: [inOpt.content],
             isCode: false,
             blockIds: [lObj.blockId].filter((b): b is string => Boolean(b)),
@@ -815,6 +853,7 @@ function parseQuestionCandidate(
         currentOpt = {
           label,
           hasStar,
+          colorMark: lObj.pdfAnswerMarks?.find((mark) => mark.label === label),
           contentParts: [contentStart],
           isCode: false,
           blockIds: [lObj.blockId].filter((b): b is string => Boolean(b)),
@@ -837,7 +876,7 @@ function parseQuestionCandidate(
       parsedOptions.push(currentOpt);
     }
 
-    normalizedOptions = parsedOptions.map((opt, idx) => {
+    normalizedOptions = parsedOptions.map((opt, idx): NormalizedOption => {
       const content = opt.isCode
         ? opt.contentParts.join("\n").trim()
         : cleanAnswerText(normalizeTextFragment(joinProseLines(opt.contentParts.map(repairCharacterSpacing))));
@@ -846,16 +885,20 @@ function parseQuestionCandidate(
         id: `opt-${secOrder}-${qOrder}-${idx + 1}`,
         label: opt.label,
         content,
-        isCorrect: opt.hasStar ? true : null,
-        evidence: opt.hasStar
-          ? [
-              {
-                type: "STAR_PREFIX",
-                sourceBlockId: opt.blockIds[0] || `q-${secOrder}-${qOrder}`,
-                confidence: 0.95,
-              },
-            ]
-          : [],
+        isCorrect: opt.hasStar || opt.colorMark ? true : null,
+        evidence: [
+          ...(opt.hasStar ? [{
+            type: "STAR_PREFIX" as const,
+            sourceBlockId: opt.blockIds[0] || `q-${secOrder}-${qOrder}`,
+            confidence: 0.95,
+          }] : []),
+          ...(opt.colorMark ? [{
+            type: "PDF_COLOR" as const,
+            sourceBlockId: opt.blockIds[0] || `q-${secOrder}-${qOrder}`,
+            confidence: 0.9,
+            description: opt.colorMark.color === "yellow" ? "Tô vàng trong PDF" : "Đánh dấu đỏ trong PDF",
+          }] : []),
+        ],
         media: [],
       };
     });
@@ -1074,7 +1117,7 @@ function parseQuestionCandidate(
     normalizedOptions.forEach((o) => {
       o.isCorrect = null;
     });
-  } else if (correctCount === 1) {
+  } else if (correctCount >= 1) {
     answerStatus = "DETECTED";
     normalizedOptions.forEach((o) => {
       if (o.isCorrect !== true) o.isCorrect = false;

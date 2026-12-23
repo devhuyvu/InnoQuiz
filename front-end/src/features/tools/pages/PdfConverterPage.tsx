@@ -1485,6 +1485,7 @@ export const PdfConverterPage: React.FC = () => {
 
                                         const normalizedOption =
                                           normalizedQuestion?.options[aIdx];
+                                        const colorEvidence = normalizedOption?.evidence?.find((item) => item.type === "PDF_COLOR");
                                         return (
                                           <button
                                             type="button"
@@ -1518,6 +1519,11 @@ export const PdfConverterPage: React.FC = () => {
                                               <QuestionContentRenderer
                                                 content={ans.content}
                                               />
+                                              {colorEvidence && (
+                                                <span className="mt-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+                                                  {colorEvidence.description}
+                                                </span>
+                                              )}
                                               {normalizedOption?.media.map(
                                                 (media) =>
                                                   media.dataUrl || media.url ? (

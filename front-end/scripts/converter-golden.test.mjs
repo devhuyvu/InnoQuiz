@@ -303,6 +303,21 @@ TB(5,2)=“Phương án B2”
   console.log("\n========================================================");
   console.log("SUITE 7: PDF READING PASSAGES");
 
+  await itAsync("PDF color follows the option, ignores colored headings, and flags conflicting keys", async () => {
+    const res = convertDocumentBlocks(await readPdf("scripts/fixtures/colored-answers.pdf"));
+    const questions = res.normalized.sections.flatMap((section) => section.questions);
+    assert.strictEqual(questions.length, 9);
+    const correct = (number) => questions[number - 1].options.filter((option) => option.isCorrect).map((option) => option.label);
+    assert.deepStrictEqual([1, 3, 6, 7, 9].map(correct), [["B"], ["A"], ["B"], ["B"], ["A"]]);
+    assert.deepStrictEqual(correct(5), []);
+    assert.strictEqual(questions[3].answerStatus, "AMBIGUOUS");
+    assert.strictEqual(questions[7].answerStatus, "AMBIGUOUS");
+    assert.deepStrictEqual(correct(8), []);
+    assert.match(questions[8].contentSegments.find((segment) => segment.type === "CODE").rawContent, /2\. System\.out/);
+    assert.strictEqual(questions[0].options[1].evidence[0].type, "PDF_COLOR");
+    assert.strictEqual(questions[2].options[0].evidence[0].description, "Đánh dấu đỏ trong PDF");
+  });
+
   await itAsync("A reading crosses pages, respects question range and survives draft import", async () => {
     const { converterResultToParseResult } = await server.ssrLoadModule("/src/features/converter/adapters/parse-result.adapter.ts");
     const blocks = await readPdf("scripts/fixtures/reading.pdf");

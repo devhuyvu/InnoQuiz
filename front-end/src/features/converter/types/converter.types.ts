@@ -113,14 +113,22 @@ export interface DocumentBlock {
   page?: number;
   sourceName?: string;
   content?: string;
+  sourceFormat?: "PDF" | "DOCX" | "TXT" | "JSON";
   rawText?: string;
   normalizedText?: string;
   image?: ExtractedImage;
   mediaAssetId?: string;
   tableData?: string[][];
   style?: TextStyle;
+  pdfAnswerMarks?: PdfAnswerMark[];
   source?: SourceLocation;
   children?: DocumentBlock[];
+}
+
+export interface PdfAnswerMark {
+  lineIndex: number;
+  label: string;
+  color: "yellow" | "red";
 }
 
 export type ContentSegmentType = "TEXT" | "CODE" | "IMAGE" | "MATH";
@@ -138,6 +146,7 @@ export interface ContentSegment {
 
 export type EvidenceType =
   | "STAR_PREFIX"
+  | "PDF_COLOR"
   | "DOCX_HIGHLIGHT"
   | "DOCX_BOLD"
   | "JSON_FIELD"
