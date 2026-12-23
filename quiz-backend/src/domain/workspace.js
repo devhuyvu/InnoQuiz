@@ -6,6 +6,29 @@ export function staffScope(actor) {
         return { authorId: actor.id };
     throw new ApiError(403, 'Bạn không có quyền truy cập.');
 }
+
+export function submissionScope(actor) {
+    if (actor.role === 'ADMIN') return {};
+    // Một đề có thể được quản trị viên dùng trong phòng thi của lớp khác.
+    return { OR: [
+        { activity: { teacherId: actor.id } },
+        { activityId: null, quiz: staffScope(actor) },
+    ] };
+}
+
+export function teachingClassScope(teacherId) {
+    return { activities: { some: { teacherId } } };
+}
+
+export function teachingStudentScope(teacherId) {
+    return {
+        role: { in: ['STUDENT', 'USER'] },
+        OR: [
+            { studyMemberships: { some: { studyClass: { teacherId } } } },
+            { academicClass: teachingClassScope(teacherId) },
+        ],
+    };
+}
 export function accountChange(actor, target, input, activeAdmins) {
     const data = {};
     if (input.role !== undefined) {

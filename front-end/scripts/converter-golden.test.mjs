@@ -5,6 +5,8 @@ import * as pdfjsLib from "pdfjs-dist/legacy/build/pdf.mjs";
 
 const server = await createServer({
   root: process.cwd(),
+  // The browser build requires Promise.withResolvers, absent in Node 20.
+  resolve: { alias: [{ find: /^pdfjs-dist$/, replacement: "pdfjs-dist/legacy/build/pdf.mjs" }] },
   server: { middlewareMode: true },
   appType: "custom",
 });
@@ -61,6 +63,14 @@ try {
   const {
     extractDocxBlocks,
   } = await server.ssrLoadModule("/src/features/converter/extractors/docx.extractor.ts");
+
+  const workerSrc = pdfjsLib.GlobalWorkerOptions.workerSrc;
+  const { extractPdfBlocks } = await server.ssrLoadModule("/src/features/converter/extractors/pdf.extractor.ts");
+  pdfjsLib.GlobalWorkerOptions.workerSrc = workerSrc;
+
+  function readPdf(path) {
+    return extractPdfBlocks(new File([fs.readFileSync(path)], path, { type: "application/pdf" }));
+  }
 
   it("Sanitizes null bytes and control chars without mangling text", () => {
     assert.strictEqual(sanitizeControlCharacters("TA\u0000( 1,1 )"), "TA( 1,1 )");
@@ -237,45 +247,7 @@ TB(5,2)=“Phương án B2”
   console.log("========================================================");
 
   await itAsync("PDF: Exactly 2 sections, 261 total questions (90 Part 1, 171 Part 2), no >500 questions", async () => {
-    const pdfData = new Uint8Array(fs.readFileSync("src/cautruc/Mã nguồn mở HUBT - Update 2025.pdf"));
-    const pdfLoading = pdfjsLib.getDocument({ data: pdfData });
-    const pdf = await pdfLoading.promise;
-
-    function buildPageText(items) {
-      let output = "";
-      let lastY = null;
-      let lastX = null;
-      let lastWidth = 0;
-      for (const item of items) {
-        const currentX = item.transform[4] || 0;
-        const currentY = item.transform[5] || 0;
-        const isNewLine = lastY !== null && Math.abs(currentY - lastY) > 5;
-        if (isNewLine && !output.endsWith("\n")) output += "\n";
-        if (!isNewLine && lastX !== null) {
-          const gap = currentX - (lastX + lastWidth);
-          if (gap > 2.5 && !output.endsWith(" ") && !output.endsWith("\n") && !item.str.startsWith(" ")) {
-            output += " ";
-          }
-        }
-        output += item.str;
-        if (item.hasEOL && !output.endsWith("\n")) output += "\n";
-        lastX = currentX;
-        lastY = currentY;
-        lastWidth = item.width || 0;
-      }
-      return output.trim();
-    }
-
-    const pdfBlocks = [];
-    for (let i = 1; i <= pdf.numPages; i++) {
-      const page = await pdf.getPage(i);
-      const tc = await page.getTextContent();
-      const text = buildPageText(tc.items.filter((it) => "str" in it));
-      if (text) {
-        pdfBlocks.push({ type: "TEXT", content: text, order: i, page: i, sourceName: "test.pdf" });
-      }
-    }
-
+    const pdfBlocks = await readPdf("src/cautruc/Mã nguồn mở HUBT - Update 2025.pdf");
     const res = convertDocumentBlocks(pdfBlocks, "Mã nguồn mở HUBT");
 
     assert.strictEqual(res.normalized.sections.length, 2, `Expected 2 sections, got ${res.normalized.sections.length}`);
@@ -303,45 +275,7 @@ TB(5,2)=“Phương án B2”
   console.log("========================================================");
 
   await itAsync("PDF: Exactly 8 sections, 462 questions, preamble/header ignored", async () => {
-    const pdfData = new Uint8Array(fs.readFileSync("src/cautruc/Quản trị mạng - có ảnh.pdf"));
-    const pdfLoading = pdfjsLib.getDocument({ data: pdfData });
-    const pdf = await pdfLoading.promise;
-
-    function buildPageText(items) {
-      let output = "";
-      let lastY = null;
-      let lastX = null;
-      let lastWidth = 0;
-      for (const item of items) {
-        const currentX = item.transform[4] || 0;
-        const currentY = item.transform[5] || 0;
-        const isNewLine = lastY !== null && Math.abs(currentY - lastY) > 5;
-        if (isNewLine && !output.endsWith("\n")) output += "\n";
-        if (!isNewLine && lastX !== null) {
-          const gap = currentX - (lastX + lastWidth);
-          if (gap > 2.5 && !output.endsWith(" ") && !output.endsWith("\n") && !item.str.startsWith(" ")) {
-            output += " ";
-          }
-        }
-        output += item.str;
-        if (item.hasEOL && !output.endsWith("\n")) output += "\n";
-        lastX = currentX;
-        lastY = currentY;
-        lastWidth = item.width || 0;
-      }
-      return output.trim();
-    }
-
-    const pdfBlocks = [];
-    for (let i = 1; i <= pdf.numPages; i++) {
-      const page = await pdf.getPage(i);
-      const tc = await page.getTextContent();
-      const text = buildPageText(tc.items.filter((it) => "str" in it));
-      if (text) {
-        pdfBlocks.push({ type: "TEXT", content: text, order: i, page: i, sourceName: "Quản trị mạng - có ảnh.pdf" });
-      }
-    }
-
+    const pdfBlocks = await readPdf("src/cautruc/Quản trị mạng - có ảnh.pdf");
     const res = convertDocumentBlocks(pdfBlocks, "Quản trị mạng");
 
     assert.strictEqual(res.normalized.sections.length, 8, `Expected 8 sections, got ${res.normalized.sections.length}`);
@@ -367,6 +301,110 @@ TB(5,2)=“Phương án B2”
   });
 
   console.log("\n========================================================");
+  console.log("SUITE 7: PDF READING PASSAGES");
+
+  await itAsync("A reading crosses pages, respects question range and survives draft import", async () => {
+    const { converterResultToParseResult } = await server.ssrLoadModule("/src/features/converter/adapters/parse-result.adapter.ts");
+    const blocks = await readPdf("scripts/fixtures/reading.pdf");
+    const draft = converterResultToParseResult(convertDocumentBlocks(blocks));
+    assert.strictEqual(draft.totalParsed, 3);
+    const passage = "Our school library opens at seven every morning. We borrow books for two weeks.";
+    for (const q of draft.questions.slice(0, 2)) {
+      assert.strictEqual(q.contentSegments[0].normalizedContent, passage);
+      assert.ok(q.content.startsWith(passage + "\n\n"));
+    }
+    assert.strictEqual(draft.questions[2].content, "How many days are in a week?");
+    assert.deepStrictEqual(draft.questions.map((q) => q.answers.find((a) => a.isCorrect).content), ["Seven", "Two weeks", "Seven"]);
+  });
+
+  await itAsync("Prose with a rhetorical question yields no invented choices and remains editable", async () => {
+    const res = convertDocumentBlocks(await readPdf("scripts/fixtures/prose.pdf"));
+    assert.strictEqual(res.normalized.statistics.totalQuestions, 0);
+    assert.match(res.sourceText, /A river runs through the village\./);
+    assert.strictEqual(res.normalized.warnings[0].code, "NO_QUESTIONS");
+  });
+
+  it("Vietnamese passages may start after an option, wrap and contain option-like text", () => {
+    const res = convertText(`Câu 1. Hai cộng hai bằng mấy?
+A. Ba
+*B. Bốn
+Đọc đoạn văn sau và trả lời các câu hỏi từ câu 2 đến câu 3:
+Lan nhìn hai biển báo.
+A. Bên trái là lối ra. B. Bên phải là thư viện.
+Lan rẽ
+phải.
+Câu 2. Lan rẽ bên nào?
+A. Trái
+*B. Phải
+Câu 3. Lan đi đâu?
+*A. Thư viện
+B. Lối ra
+Câu 4. Một giờ có bao nhiêu phút?
+*A. 60
+B. 30`);
+    const questions = res.normalized.sections[0].questions;
+    assert.strictEqual(questions.length, 4);
+    assert.strictEqual(questions[0].options[1].content, "Bốn");
+    for (const q of questions.slice(1, 3)) {
+      assert.ok(q.content.includes("A. Bên trái là lối ra. B. Bên phải là thư viện. Lan rẽ phải."));
+      assert.strictEqual(q.options.length, 2);
+    }
+    assert.strictEqual(questions[3].content, "Một giờ có bao nhiêu phút?");
+  });
+
+  it("A new passage or section terminates a passage without a numbered range", () => {
+    const res = convertText(`PHẦN 1
+Đoạn văn 1: Hôm nay trời nắng.
+1) Thời tiết hôm nay?
+*A. Nắng
+B. Mưa
+Đoạn văn 2:
+Hoa đi xe đạp.
+2) Hoa đi bằng gì?
+A. Xe máy
+*B. Xe đạp
+PHẦN 2
+Câu 1. Màu của lá?
+*A. Xanh
+B. Vàng`);
+    const [first, second] = res.normalized.sections;
+    assert.strictEqual(first.questions[0].content, "Hôm nay trời nắng.\n\nThời tiết hôm nay?");
+    assert.strictEqual(first.questions[1].content, "Hoa đi xe đạp.\n\nHoa đi bằng gì?");
+    assert.strictEqual(second.questions[0].content, "Màu của lá?");
+  });
+
+  it("A scanned document gives OCR guidance and retains the image", () => {
+    const image = { assetId: "scan", mimeType: "image/png", blockIndex: 0 };
+    const res = convertDocumentBlocks([{ type: "IMAGE", order: 0, image }]);
+    assert.strictEqual(res.normalized.statistics.totalQuestions, 0);
+    assert.ok(res.normalized.warnings.some((w) => w.code === "NO_TEXT" && w.message.includes("OCR")));
+    assert.strictEqual(res.normalized.unassignedMedia[0].assetId, image.assetId);
+  });
+
+  it("Unnumbered questions with labels are still recognized", () => {
+    const res = convertText("Thủ đô Việt Nam là gì?\n*A. Hà Nội\nB. Huế");
+    assert.strictEqual(res.normalized.statistics.totalQuestions, 1);
+    assert.strictEqual(res.normalized.sections[0].questions[0].options[0].isCorrect, true);
+  });
+
+  it("A paragraph without an instruction can precede the first numbered question", () => {
+    const res = convertText(`BÀI TẬP ĐỌC HIỂU
+Mai đến trường bằng xe buýt.
+Mỗi ngày em đều ra bến lúc sáu giờ.
+Câu 1. Mai đi học bằng gì?
+*A. Xe buýt
+B. Xe máy`);
+    const q = res.normalized.sections[0].questions[0];
+    assert.ok(q.content.startsWith("Mai đến trường bằng xe buýt. Mỗi ngày em đều ra bến lúc sáu giờ."));
+    assert.strictEqual(res.normalized.warnings[0].code, "INFERRED_PASSAGE");
+  });
+
+  it("A numbered list of paragraphs without choices does not make a quiz", () => {
+    const res = convertText("1. Mùa thu bắt đầu.\n2. Lá vàng rơi.");
+    assert.strictEqual(res.normalized.statistics.totalQuestions, 0);
+    assert.strictEqual(res.normalized.warnings[0].code, "NO_QUESTIONS");
+  });
+
   console.log(`TEST SUMMARY: ${passed} PASSED, ${failed} FAILED`);
   console.log("========================================================\n");
 

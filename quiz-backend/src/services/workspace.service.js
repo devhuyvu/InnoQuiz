@@ -1,14 +1,21 @@
 import { prisma, databaseSchema } from '../config/DB.js';
 import { assertQuizDefinitionEditable } from '../domain/quiz-integrity.js';
 import ApiError from '../utils/ApiError.js';
-import { accountChange, reviewedGrade, staffScope, csvCell } from '../domain/workspace.js';
+import { accountChange, reviewedGrade, staffScope, submissionScope, csvCell } from '../domain/workspace.js';
 const userSelect = { id: true, name: true, email: true, role: true, status: true, studentCode: true, createdAt: true };
 const contains = (value) => ({ contains: String(value).trim(), mode: 'insensitive' });
 const pageOptions = (q) => { const page = Math.max(1, parseInt(q.page) || 1), take = Math.min(100, Math.max(1, parseInt(q.limit) || 20)); return { page, take, skip: (page - 1) * take }; };
 const audit = (tx, actor, action, targetType, targetId, details, meta = {}) => tx.adminAuditLog.create({ data: { adminId: actor.id, adminEmail: actor.email, action, targetType, targetId, details, ipAddress: meta.ip || 'unknown', userAgent: meta.userAgent || null } });
 const admin = (actor) => { if (actor.role !== 'ADMIN')
     throw new ApiError(403, 'Chỉ quản trị viên được thực hiện.'); };
-const submissionWhere = (actor, q = {}) => ({ OR: [{ quiz: staffScope(actor) }, ...(actor.role === 'TEACHER' ? [{ activity: { teacherId: actor.id } }] : [])], ...(q.search ? { AND: [{ OR: [{ quiz: { title: contains(q.search) } }, { user: { name: contains(q.search) } }, { user: { email: contains(q.search) } }] }] } : {}) });
+const submissionWhere = (actor, q = {}) => ({
+    ...submissionScope(actor),
+    ...(q.search ? { AND: [{ OR: [
+        { quiz: { title: contains(q.search) } },
+        { user: { name: contains(q.search) } },
+        { user: { email: contains(q.search) } },
+    ] }] } : {}),
+});
 export const workspaceService = {
     async faculties(actor, q = {}) {
         admin(actor);
@@ -61,12 +68,15 @@ export const workspaceService = {
         const [items, total] = await Promise.all([prisma.user.findMany({ where, select: userSelect, take, skip, orderBy: { createdAt: 'desc' } }), prisma.user.count({ where })]);
         return { items, total, page, totalPages: Math.max(1, Math.ceil(total / take)) };
     },
-    async updateUser(actor, id, input, meta) {
+    async updateUser(actor, id, input, meta, { studentOnly = false } = {}) {
         admin(actor);
         return prisma.$transaction(async (tx) => {
             // Serialize administrator changes so concurrent demotions cannot remove every administrator.
             await tx.$executeRaw `SELECT pg_advisory_xact_lock(91824017)`;
-            const target = await tx.user.findUnique({ where: { id }, select: userSelect });
+            const target = await tx.user.findUnique({
+                where: { id, ...(studentOnly ? { role: { in: ['USER', 'STUDENT'] } } : {}) },
+                select: userSelect,
+            });
             if (!target)
                 throw new ApiError(404, 'Không tìm thấy tài khoản.');
             const activeAdmins = await tx.user.count({ where: { role: 'ADMIN', status: 'ACTIVE' } });

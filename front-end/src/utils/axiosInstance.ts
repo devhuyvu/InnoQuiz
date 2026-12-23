@@ -156,11 +156,7 @@ privateApi.interceptors.response.use(
 
     // Backend trả về 410 (GONE) khi JWT expired, hoặc 401 khi không hợp lệ/hết hạn
     const isTokenExpired =
-      status === 410 ||
-      status === 401 ||
-      responseData?.code === "TOKEN_EXPIRED" ||
-      responseData?.message?.toLowerCase().includes("hết hạn") ||
-      responseData?.message?.toLowerCase().includes("expired");
+      status === 410 || status === 401 || responseData?.code === "TOKEN_EXPIRED";
 
     if (isTokenExpired && originalRequest && !originalRequest._retry) {
       const refreshToken = localStorage.getItem("refreshToken");
@@ -171,6 +167,7 @@ privateApi.interceptors.response.use(
         return Promise.reject(error);
       }
 
+      originalRequest._retry = true;
       // Nếu đang có 1 tiến trình refresh token khác đang chạy, đưa request này vào hàng đợi chờ token mới
       if (isRefreshing) {
         return new Promise<string>((resolve, reject) => {
@@ -185,7 +182,6 @@ privateApi.interceptors.response.use(
           .catch((err: unknown) => Promise.reject(err));
       }
 
-      originalRequest._retry = true;
       isRefreshing = true;
 
       try {
@@ -197,6 +193,10 @@ privateApi.interceptors.response.use(
           refreshToken,
         });
 
+        // Không khôi phục phiên đã đăng xuất hoặc ghi đè tài khoản vừa đăng nhập.
+        if (localStorage.getItem("refreshToken") !== refreshToken) {
+          throw new axios.CanceledError("Phiên đăng nhập đã thay đổi.");
+        }
         const newAccessToken = response.data.accessToken;
 
         if (!newAccessToken) {
@@ -211,8 +211,7 @@ privateApi.interceptors.response.use(
           localStorage.setItem("refreshToken", response.data.refreshToken);
         }
 
-        // Cập nhật header mặc định
-        privateApi.defaults.headers.common.Authorization = `Bearer ${newAccessToken}`;
+        // Chỉ gắn token cho yêu cầu thử lại. Phiên tiếp theo sẽ đọc từ bộ nhớ hiện tại.
         if (originalRequest.headers) {
           originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
         }
@@ -225,7 +224,7 @@ privateApi.interceptors.response.use(
       } catch (refreshError: unknown) {
         // Refresh token không hợp lệ hoặc đã hết hạn (sau 7-14 ngày)
         processQueue(refreshError, null);
-        handleLogoutAndRedirect();
+        if (localStorage.getItem("refreshToken") === refreshToken) handleLogoutAndRedirect();
         return Promise.reject(refreshError);
       } finally {
         isRefreshing = false;

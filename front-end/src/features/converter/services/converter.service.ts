@@ -5,6 +5,7 @@ import {
   isIgnorableMetaLine,
   splitMultiOptionsInLine,
 } from "../../../utils/parsers/textNormalizer";
+import { ALL_VIET_SYLLABLES } from "../../../utils/parsers/vietnameseLexicon";
 import {
   type ContentSegment,
   type ConverterResult,
@@ -29,7 +30,14 @@ import {
   normalizeSectionTitle,
   normalizeTextFragment,
   decodeLegacyEncodedLineBreaks,
+  repairCharacterSpacing,
 } from "../normalizers/text.normalizer";
+import {
+  type ReadingPassage,
+  inferPassage,
+  isReadingHeader,
+  readPassage,
+} from "../parsers/reading-passage";
 import {
   looksLikeCodeStart,
   isCodeLine,
@@ -56,6 +64,7 @@ interface RawCandidateLine {
 
 interface RawQuestionCandidate {
   tempId: string;
+  passage?: string;
   sourceNumber?: number;
   source?: SourcePosition;
   sectionTitle: string;
@@ -75,7 +84,7 @@ interface RawSectionCandidate {
 }
 
 // Regex patterns
-const QUESTION_META_REGEX = /^\s*câu\s*(\d+)?\s*[:\s]*[\(\[]?\s*(một|nhiều)\s+đáp\s+án\s*[\)\]]?/i;
+const QUESTION_META_REGEX = /^\s*câu\s*(\d+)?\s*[:\s]*[([]?\s*(một|nhiều)\s+đáp\s+án\s*[)\]]?/i;
 const EDU_H_REGEX = /^\s*(?:câu\s*(\d+)\s*[:\s]*)?H([A-Z])\s*\(?\s*(\d+)\s*\)?\s*[:=“"']?\s*(.*)$/i;
 const EDU_T_REGEX = /^\s*(\*)?\s*T([A-Z])\s*\(?\s*(?:[A-Z],)?\s*(\d+)\s*[,.\s]+\s*(\d+)\s*\)?\s*[:=“"']?\s*(.*)$/i;
 const QUESTION_START_REGEX = /^(?:câu\s*(?:hỏi\s*)?|question\s*|q\s*\.?\s*|bài\s*)0*(\d+)\s*[:.)-]?\s*(.*)$/i;
@@ -236,6 +245,9 @@ function partitionDocumentCandidates(
   const unassignedImages: NormalizedMedia[] = [];
   let isPreamble = false;
   let pendingMetadata: { sourceNumber?: number; answerMode?: string } | null = null;
+  let introduction: string[] = [];
+  let passageLines: string[] | undefined;
+  let passage: ReadingPassage | undefined;
 
   const ensureSection = (title = currentSectionTitle): RawSectionCandidate => {
     let sec = sections.find((s) => s.title === title && s.order === currentSectionOrder);
@@ -259,6 +271,26 @@ function partitionDocumentCandidates(
       return;
     }
     const sec = ensureSection(cand.sectionTitle);
+    if (passageLines) {
+      passage = readPassage(passageLines);
+      passageLines = undefined;
+    } else if (sec.candidates.length === 0 && introduction.length) {
+      passage = inferPassage(introduction);
+      if (passage) {
+        warnings.push({
+          code: "INFERRED_PASSAGE",
+          message: "Đã ghép đoạn văn đầu phần vào các câu hỏi. Kiểm tra phạm vi hoặc thêm dòng “Đọc đoạn văn sau và trả lời câu 1–2” trước đoạn văn.",
+        });
+      }
+    }
+    introduction = [];
+    if (passage && cand.sourceNumber !== undefined) {
+      if (passage.last !== undefined && cand.sourceNumber > passage.last) {
+        passage = undefined;
+      } else if (passage.first === undefined || cand.sourceNumber >= passage.first) {
+        cand.passage = passage.text;
+      }
+    }
     sec.candidates.push(cand);
   };
 
@@ -312,9 +344,20 @@ function partitionDocumentCandidates(
       const secCheck = detectSectionHeader(sanitized);
       if (secCheck.isSection) {
         flushCandidate();
+        passage = undefined;
+        passageLines = undefined;
+        introduction = [];
         currentSectionTitle = normalizeSectionTitle(secCheck.title);
         currentSectionOrder = sections.length + 1;
         ensureSection(currentSectionTitle);
+        continue;
+      }
+
+      // Keep passage text out of both the preceding answer and the option detector.
+      if (isReadingHeader(sanitized)) {
+        flushCandidate();
+        passageLines = [sanitized];
+        introduction = [];
         continue;
       }
 
@@ -417,6 +460,11 @@ function partitionDocumentCandidates(
         continue;
       }
 
+      if (passageLines && !currentCandidate) {
+        passageLines.push(sanitized);
+        continue;
+      }
+
       // Unnumbered question at section start: line ends with ? or :
       const currentSec = ensureSection(currentSectionTitle);
       if (currentSec.candidates.length === 0 && !currentCandidate) {
@@ -457,6 +505,7 @@ function partitionDocumentCandidates(
         });
       } else {
         // Document title before question 1
+        if (currentSec.candidates.length === 0) introduction.push(sanitized);
         if (!detectedTitle || detectedTitle === initialTitle) {
           detectedTitle = sanitized;
         }
@@ -465,6 +514,13 @@ function partitionDocumentCandidates(
   }
 
   flushCandidate();
+  unassignedImages.push(...pendingImages);
+  if (unassignedImages.length) {
+    warnings.push({
+      code: "UNASSIGNED_IMAGE",
+      message: "Có hình ảnh chưa gắn với câu hỏi. Hãy kiểm tra vị trí của ảnh trong văn bản gốc.",
+    });
+  }
 
   return {
     sections,
@@ -608,7 +664,7 @@ function parseQuestionCandidate(
     }
   }
 
-  let finalContent = "";
+  let finalContent: string;
   const contentSegments: ContentSegment[] = [];
   let normalizedOptions: NormalizedOption[] = [];
   const explicitAnswerKeys: string[] = [];
@@ -784,7 +840,7 @@ function parseQuestionCandidate(
     normalizedOptions = parsedOptions.map((opt, idx) => {
       const content = opt.isCode
         ? opt.contentParts.join("\n").trim()
-        : cleanAnswerText(normalizeTextFragment(joinProseLines(opt.contentParts)));
+        : cleanAnswerText(normalizeTextFragment(joinProseLines(opt.contentParts.map(repairCharacterSpacing))));
 
       return {
         id: `opt-${secOrder}-${qOrder}-${idx + 1}`,
@@ -950,7 +1006,7 @@ function parseQuestionCandidate(
   const isSingleChoice = candidate.pendingMetadata?.answerMode !== "Nhiều đáp án";
 
   let parseStatus: NormalizedQuestion["parseStatus"] = "VALID";
-  let answerStatus: NormalizedQuestion["answerStatus"] = "DETECTED";
+  let answerStatus: NormalizedQuestion["answerStatus"];
   const warnings: string[] = [];
 
   // Đối chiếu marker nguồn với kết quả (Rule 4)
@@ -992,6 +1048,7 @@ function parseQuestionCandidate(
     const hasSuspiciousShort = normalizedOptions.some((o) => {
       const text = o.content.trim();
       if (text.length >= 20) return false;
+      if (text.length === 2 && ALL_VIET_SYLLABLES.has(text.toLowerCase())) return false;
       // Đáp án số, phần trăm, phương trình ngắn là hợp lệ
       if (/^(đúng|sai|true|false|yes|no)$/i.test(text)) return false;
       if (/^-?[\d.,]+%?$/.test(text)) return false; // Số hoặc phần trăm: "80%", "0", "92,5%", "-1.0"
@@ -1026,7 +1083,7 @@ function parseQuestionCandidate(
     answerStatus = "MISSING";
   }
 
-  if (normalizedOptions.length < 2 && optionMode !== "NONE") {
+  if (normalizedOptions.length < 2) {
     parseStatus = "NEEDS_REVIEW";
     warnings.push("Câu hỏi có ít hơn 2 lựa chọn.");
   }
@@ -1036,7 +1093,28 @@ function parseQuestionCandidate(
     warnings.push("Câu hỏi không có nội dung hoặc hình ảnh.");
   }
 
+  // The builder may shuffle or export each question independently.
+  if (candidate.passage && finalContent) {
+    contentSegments.unshift({
+      id: "seg-passage-" + secOrder + "-" + qOrder,
+      type: "TEXT",
+      role: "PASSAGE",
+      rawContent: candidate.passage,
+      normalizedContent: candidate.passage,
+    });
+    finalContent = candidate.passage + "\n\n" + finalContent;
+  }
+
   const correctOptionIds = normalizedOptions.filter((o) => o.isCorrect === true).map((o) => o.id);
+  const questionMedia: NormalizedMedia[] = [];
+  for (const media of candidate.media) {
+    const imageBlock = media.source?.blockIndex;
+    const optionIndex = imageBlock === undefined ? -1 : sourceOptionMarkers.findLastIndex(
+      (marker) => (lines[marker.lineIndex].source?.blockIndex ?? Infinity) < imageBlock,
+    );
+    const target = normalizedOptions[optionIndex]?.media ?? questionMedia;
+    target.push({ ...media, order: target.length });
+  }
 
   return {
     tempId: `q-${secOrder}-${qOrder}`,
@@ -1051,7 +1129,7 @@ function parseQuestionCandidate(
         : "MULTIPLE_CHOICE",
     points: 1,
     options: normalizedOptions,
-    media: candidate.media.map((m, mIdx) => ({ ...m, order: mIdx })),
+    media: questionMedia,
     correctOptionIds,
     answerDetected: answerStatus === "DETECTED",
     status: parseStatus === "VALID" ? "VALID" : parseStatus,
@@ -1086,7 +1164,9 @@ export function convertDocumentBlocks(
   for (const rawSec of partition.sections) {
     const parsedQuestions: NormalizedQuestion[] = [];
     for (let i = 0; i < rawSec.candidates.length; i++) {
-      const q = parseQuestionCandidate(rawSec.candidates[i], rawSec.order, i + 1);
+      const q = parseQuestionCandidate(rawSec.candidates[i], rawSec.order, parsedQuestions.length + 1);
+      // A rhetorical question followed by prose is not an unlabeled quiz.
+      if (q.sourceNumber === undefined && q.optionMode !== "LABELED" && !q.answerDetected) continue;
       parsedQuestions.push(q);
       allParsedQuestions.push(q);
     }
@@ -1099,6 +1179,21 @@ export function convertDocumentBlocks(
         questions: parsedQuestions,
       });
     }
+  }
+
+  if (!allParsedQuestions.some((question) => question.options.length > 0)) {
+    sections.length = 0;
+    allParsedQuestions.length = 0;
+    const hasText = orderedBlocks.some((block) => block.type === "TEXT" && block.content?.trim());
+    partition.warnings.unshift(hasText
+      ? {
+          code: "NO_QUESTIONS",
+          message: "Văn bản đã được giữ lại. Thêm câu hỏi bắt đầu bằng “Câu 1.” và các lựa chọn “A.”, “B.” trên từng dòng, rồi chuyển đổi lại.",
+        }
+      : {
+          code: "NO_TEXT",
+          message: "Không tìm thấy lớp văn bản. Nếu đây là bản quét, hãy nhận dạng ký tự (OCR) trước khi tải lại hoặc dán nội dung vào ô văn bản.",
+        });
   }
 
   // Tính toán Audit tự động toàn tài liệu (Rule 8)
@@ -1263,7 +1358,7 @@ export function textToDocumentBlocks(
       kind: "TEXT",
       type: "TEXT",
       content: remainingText,
-      order: order++,
+      order,
     });
   }
 

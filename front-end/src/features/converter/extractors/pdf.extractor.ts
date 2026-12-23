@@ -1,8 +1,8 @@
 import * as pdfjsLib from "pdfjs-dist";
 import pdfjsWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
-import type { PDFPageProxy, TextItem } from "pdfjs-dist/types/src/display/api";
+import type { PDFDocumentProxy, PDFPageProxy, TextItem } from "pdfjs-dist/types/src/display/api";
 import type { DocumentBlock, ExtractedImage } from "../types/converter.types";
-import type { ReadDocumentProgress } from "../../../utils/fileDocumentReader";
+import type { ReadDocumentOptions } from "../../../utils/fileDocumentReader";
 import { decodeLegacyEncodedLineBreaks } from "../normalizers/legacy-linebreak.normalizer";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfjsWorker;
@@ -174,19 +174,10 @@ function getPdfImageObject(pageProxy: PDFPageProxy, objId: string): Promise<unkn
   if (!objId) return Promise.resolve(null);
   const page = pageProxy as PdfPageWithObjs;
 
-  try {
-    if (page.objs?.has?.(objId)) {
-      const obj = page.objs.get?.(objId);
-      if (obj) return Promise.resolve(obj);
-    }
-  } catch {}
-
-  try {
-    if (objId.startsWith("g_") && page.commonObjs?.has?.(objId)) {
-      const obj = page.commonObjs.get?.(objId);
-      if (obj) return Promise.resolve(obj);
-    }
-  } catch {}
+  if (page.objs?.has?.(objId)) return Promise.resolve(page.objs.get?.(objId));
+  if (objId.startsWith("g_") && page.commonObjs?.has?.(objId)) {
+    return Promise.resolve(page.commonObjs.get?.(objId));
+  }
 
   if (page.objs?.get) {
     return new Promise((resolve) => {
@@ -228,14 +219,26 @@ function getPdfImageObject(pageProxy: PDFPageProxy, objId: string): Promise<unkn
 /** Extract PDF text and embedded images interleaved in reading order. */
 export async function extractPdfBlocks(
   file: File,
-  options?: { signal?: AbortSignal; onProgress?: (progress: ReadDocumentProgress) => void },
+  options?: ReadDocumentOptions,
 ): Promise<DocumentBlock[]> {
   options?.signal?.throwIfAborted?.();
   const data = await file.arrayBuffer();
   options?.signal?.throwIfAborted?.();
 
-  const loadingTask = pdfjsLib.getDocument({ data });
-  const pdf = await loadingTask.promise;
+  const loadingTask = pdfjsLib.getDocument({ data, useSystemFonts: true });
+  try {
+    const pdf = await loadingTask.promise;
+    return await extractPages(pdf, file, options);
+  } finally {
+    await loadingTask.destroy();
+  }
+}
+
+async function extractPages(
+  pdf: PDFDocumentProxy,
+  file: File,
+  options?: ReadDocumentOptions,
+): Promise<DocumentBlock[]> {
   const blocks: DocumentBlock[] = [];
   let order = 0;
 
@@ -260,7 +263,7 @@ export async function extractPdfBlocks(
 
     // 1. Phân tích các lệnh vẽ ảnh trong OperatorList và tính tọa độ Y của ảnh
     const rawImages: { objId: string; topY: number; inlineData?: unknown }[] = [];
-    let stack: number[][] = [];
+    const stack: number[][] = [];
     let ctm = [1, 0, 0, 1, 0, 0];
     const seenObjIds = new Set<string>();
 
@@ -322,7 +325,9 @@ export async function extractPdfBlocks(
           image: extImg,
           dedupeKey: `${rawImg.objId}-${converted.width}x${converted.height}-${Math.round(rawImg.topY)}`,
         };
-      } catch {
+      } catch (error) {
+        options?.signal?.throwIfAborted?.();
+        console.warn("Không thể đọc ảnh trong trang PDF", pageNumber, error);
         return null;
       }
     });
@@ -511,9 +516,7 @@ export async function extractPdfBlocks(
       }
     }
 
-    try {
-      page.cleanup();
-    } catch {}
+    page.cleanup();
   }
 
   options?.onProgress?.({

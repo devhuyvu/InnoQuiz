@@ -6,11 +6,14 @@ import { env } from "../utils/constants.js";
 import ApiError from "../utils/ApiError.js";
 import { otpService } from "./otp.service.js";
 import { sessionService } from "./session.service.js";
-import { recordSecurityEvent } from "./security.service.js";
+import { profileService } from "./profile.service.js";
+import { extractClientIp, hashIp, recordSecurityEvent } from "./security.service.js";
 import { randomUUID } from 'node:crypto';
 import { validateRefreshSession, validateSessionUser } from './sessionValidation.service.js';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const REGISTRATION_NOTICE_VERSION = "2026-12-22";
 
 const register = async ({
   email,
@@ -20,8 +23,22 @@ const register = async ({
   studentCode,
   majorId,
   classId,
+  consent,
   req,
 }) => {
+  if (
+    consent?.version !== REGISTRATION_NOTICE_VERSION ||
+    consent.terms !== true ||
+    consent.account !== true
+  ) {
+    throw new ApiError(
+      StatusCodes.BAD_REQUEST,
+      "Vui lòng tải lại trang đăng ký và xác nhận điều khoản cùng mục đích tạo tài khoản.",
+      [],
+      "INVALID_REGISTRATION_CONSENT"
+    );
+  }
+
   const resolvedName = (fullName || name || "").trim();
   if (!resolvedName) {
     throw new ApiError(
@@ -150,13 +167,28 @@ const register = async ({
   }
 
   const hashPassword = await bcrypt.hash(password, 10);
+  // Ghi cùng giao dịch với tài khoản để lỗi lưu xác nhận không bị bỏ qua như log thông thường.
+  const securityEvents = {
+    create: {
+      eventType: "REGISTER",
+      ipAddress: "[REDACTED]",
+      ipHash: hashIp(extractClientIp(req)),
+      endpoint: "/auth/register",
+      httpMethod: "POST",
+      details: {
+        purpose: "STUDENT_ACCOUNT",
+        consent: { version: REGISTRATION_NOTICE_VERSION, terms: true, account: true },
+      },
+    },
+  };
   let targetUserId;
 
   if (existingUser) {
-    if (existingUser.emailVerified) {
+    if (existingUser.emailVerified || existingUser.status !== "ACTIVE" ||
+        !["USER", "STUDENT"].includes(existingUser.role)) {
       throw new ApiError(
         StatusCodes.CONFLICT,
-        `Địa chỉ email ${cleanEmail} đã được đăng ký và xác minh trước đó. Vui lòng đăng nhập!`,
+        "Không thể đăng ký lại tài khoản này. Hãy đăng nhập hoặc gửi yêu cầu hỗ trợ.",
         [],
         "EMAIL_ALREADY_REGISTERED"
       );
@@ -164,7 +196,7 @@ const register = async ({
 
     // Nếu tài khoản chưa xác minh email (pending user) -> cập nhật thông tin và cấp lại OTP mới
     const updatedUser = await prisma.user.update({
-      where: { id: existingUser.id },
+      where: { id: existingUser.id, role: existingUser.role, status: "ACTIVE", emailVerified: false },
       data: {
         name: resolvedName,
         studentCode: cleanStudentCode,
@@ -172,7 +204,13 @@ const register = async ({
         classId: validClassId,
         password: hashPassword,
         role: "STUDENT",
+        securityEvents,
       },
+    }).catch((error) => {
+      if (error?.code === "P2025") {
+        throw new ApiError(StatusCodes.CONFLICT, "Trạng thái tài khoản vừa thay đổi. Hãy đăng nhập hoặc gửi yêu cầu hỗ trợ.");
+      }
+      throw error;
     });
     targetUserId = updatedUser.id;
   } else {
@@ -188,6 +226,7 @@ const register = async ({
         avatar: "",
         role: "STUDENT",
         emailVerified: false,
+        securityEvents,
       },
     });
     targetUserId = newUser.id;
@@ -196,14 +235,6 @@ const register = async ({
   // Tạo và gửi OTP 6 số qua email
   await otpService.createVerificationOtp(targetUserId, cleanEmail, resolvedName);
 
-  // Ghi nhận sự kiện Đăng ký & Gửi OTP
-  recordSecurityEvent({
-    req,
-    userId: targetUserId,
-    userEmail: cleanEmail,
-    eventType: "REGISTER",
-    details: { majorId: major.id, studentCode: cleanStudentCode },
-  });
   recordSecurityEvent({
     req,
     userId: targetUserId,
@@ -499,26 +530,18 @@ const refreshToken = async (token) => {
     }
 
     const session = await validateRefreshSession(prisma, token, userInfo);
-    await validateSessionUser(prisma, { ...userInfo, sessionId: session.id });
-    // Lấy thông tin mới nhất từ DB
-    const freshUser = await prisma.user.findUnique({
-      where: { id: userInfo.id },
-    });
-
-    const role =
-      (freshUser?.role === "USER" ? "STUDENT" : freshUser?.role) ||
-      userInfo.role;
+    const actor = await validateSessionUser(prisma, { ...userInfo, sessionId: session.id });
 
     const tokenPayload = {
       sessionId: session.id,
       id: userInfo.id,
       email: userInfo.email,
       name: userInfo.name,
-      studentCode: freshUser?.studentCode || userInfo.studentCode || "",
-      role,
+      studentCode: actor.studentCode || "",
+      role: actor.role,
       avatar: userInfo.avatar || "",
-      majorId: freshUser?.majorId || userInfo.majorId || null,
-      classId: freshUser?.classId || userInfo.classId || null,
+      majorId: actor.majorId,
+      classId: actor.classId,
     };
 
     const accessToken = await JwtToken.generateAccessToken(
@@ -596,75 +619,10 @@ const getProfile = async (jwtDecoded) => {
  * Sinh viên tự bổ sung lớp vào hồ sơ khi classId đang trống
  */
 const updateStudentClass = async (userId, classId) => {
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { id: true, majorId: true, classId: true, role: true },
-  });
-
-  if (!user) {
-    throw new ApiError(StatusCodes.NOT_FOUND, "Không tìm thấy người dùng!");
-  }
-
-  if (user.classId) {
-    throw new ApiError(
-      StatusCodes.BAD_REQUEST,
-      "Bạn đã được gán lớp. Việc chuyển lớp do Quản trị viên thực hiện!",
-      [],
-      "CLASS_ALREADY_ASSIGNED"
-    );
-  }
-
-  if (!classId) {
-    throw new ApiError(
-      StatusCodes.BAD_REQUEST,
-      "Vui lòng chọn lớp học muốn bổ sung!",
-      [],
-      "MISSING_CLASS_ID"
-    );
-  }
-
-  const academicClass = await prisma.academicClass.findUnique({
-    where: { id: classId },
-  });
-
-  if (
-    !academicClass ||
-    academicClass.status !== "ACTIVE" ||
-    !academicClass.allowRegistration
-  ) {
-    throw new ApiError(
-      StatusCodes.BAD_REQUEST,
-      "Lớp học không tồn tại hoặc đã ngừng hoạt động.",
-      [],
-      "INVALID_CLASS"
-    );
-  }
-
-  if (user.majorId && academicClass.majorId !== user.majorId) {
-    throw new ApiError(
-      StatusCodes.BAD_REQUEST,
-      "Lớp học không thuộc ngành học của bạn!",
-      [],
-      "CLASS_NOT_IN_MAJOR"
-    );
-  }
-
-  const updatedUser = await prisma.user.update({
-    where: { id: userId },
-    data: { classId: academicClass.id },
-    select: {
-      id: true,
-      name: true,
-      studentCode: true,
-      majorId: true,
-      classId: true,
-      academicClass: {
-        select: { id: true, code: true, name: true, cohort: true },
-      },
-    },
-  });
-
-  return updatedUser;
+  if (!classId) throw new ApiError(400, "Vui lòng chọn lớp học muốn bổ sung!", [], "MISSING_CLASS_ID");
+  const profile = await profileService.updateProfile({ id: userId }, { classId }, { requireNewClass: true });
+  const { id, name, studentCode, majorId, academicClass } = profile;
+  return { id, name, studentCode, majorId, classId: profile.classId, academicClass };
 };
 
 export const authServices = {

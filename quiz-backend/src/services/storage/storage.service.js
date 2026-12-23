@@ -1,13 +1,27 @@
 import crypto from "crypto";
 import sharp from "sharp";
 import { localStorageDriver } from "./local.storage.js";
-import { prisma } from "../../config/DB.js";
+import { databaseSchema, prisma } from "../../config/DB.js";
+import { assertQuizDefinitionEditable } from "../../domain/quiz-integrity.js";
 import ApiError from "../../utils/ApiError.js";
 import { StatusCodes } from "http-status-codes";
 
+const questionOwner = { id: true, quizId: true, quiz: { select: { authorId: true } } };
+
+function assertAuthor(userId, quiz) {
+  if (!quiz) throw new ApiError(404, "Không tìm thấy nội dung đề thi.");
+  if (!userId || quiz.authorId !== userId) throw new ApiError(403, "Chỉ tác giả được thay đổi ảnh của đề thi.");
+}
+
+export function isQuizMediaKey(key, quizId) {
+  return typeof key === "string" && key.startsWith(`quizzes/${quizId}/`) &&
+    /^quizzes\/[\w-]+\/(cover|questions\/[\w-]+\/(answers\/[\w-]+\/)?images)\/[\w-]+\.webp$/.test(key);
+}
+
 export class StorageService {
-  constructor(driver = localStorageDriver) {
+  constructor(driver = localStorageDriver, db = prisma) {
     this.driver = driver;
+    this.db = db;
   }
 
   /**
@@ -43,15 +57,8 @@ export class StorageService {
         size: webpBuffer.length,
         mimeType: "image/webp",
       };
-    } catch (error) {
-      console.warn("Sharp image optimization failed, using original buffer:", error.message);
-      return {
-        buffer: fileBuffer,
-        width: null,
-        height: null,
-        size: fileBuffer.length,
-        mimeType: "image/jpeg",
-      };
+    } catch {
+      throw new ApiError(400, "Không đọc được ảnh. Hãy chọn tệp ảnh hợp lệ.");
     }
   }
 
@@ -76,7 +83,7 @@ export class StorageService {
     const storageKey = `users/${userId}/avatar/${fileUuid}.webp`;
 
     // 2. Fetch current user to find old avatar
-    const currentUser = await prisma.user.findUnique({
+    const currentUser = await this.db.user.findUnique({
       where: { id: userId },
       select: { avatarKey: true, avatar: true },
     });
@@ -85,7 +92,7 @@ export class StorageService {
     const avatarUrl = await this.driver.upload(buffer, storageKey, "image/webp");
 
     // 4. Update Database
-    await prisma.user.update({
+    await this.db.user.update({
       where: { id: userId },
       data: {
         avatarKey: storageKey,
@@ -111,164 +118,80 @@ export class StorageService {
    * 2. QUIZ COVER
    * Path: storage/quizzes/{quizId}/cover/{uuid}.webp
    */
-  async uploadQuizCover(quizId, fileBuffer) {
-    if (!quizId) throw new ApiError(StatusCodes.BAD_REQUEST, "Quiz ID is required");
-
-    // 1. Optimize 1280x720 WebP
-    const { buffer } = await this.optimizeImage(fileBuffer, {
-      maxWidth: 1280,
-      maxHeight: 720,
-      quality: 85,
+  async uploadQuizCover(userId, quizId, fileBuffer) {
+    const quiz = await this.db.quiz.findUnique({
+      where: { id: quizId }, select: { authorId: true, coverKey: true },
     });
-
-    const fileUuid = crypto.randomUUID().replace(/-/g, "");
-    const storageKey = `quizzes/${quizId}/cover/${fileUuid}.webp`;
-
-    const currentQuiz = await prisma.quiz.findUnique({
-      where: { id: quizId },
-      select: { coverKey: true },
-    });
-
+    assertAuthor(userId, quiz);
+    const { buffer } = await this.optimizeImage(fileBuffer, { maxWidth: 1280, maxHeight: 720 });
+    const directory = `quizzes/${quizId}/cover/`;
+    const storageKey = `${directory}${crypto.randomUUID()}.webp`;
     const coverUrl = await this.driver.upload(buffer, storageKey, "image/webp");
-
-    await prisma.quiz.update({
-      where: { id: quizId },
-      data: {
-        coverKey: storageKey,
-        coverUrl,
-      },
-    });
-
-    if (currentQuiz?.coverKey && currentQuiz.coverKey !== storageKey) {
-      await this.driver.delete(currentQuiz.coverKey);
-    }
-
-    return {
-      storageKey,
-      coverKey: storageKey,
-      coverUrl,
-      url: coverUrl,
-    };
-  }
-
-  /**
-   * 3. QUESTION IMAGE / MEDIA
-   * Path: storage/quizzes/{quizId}/questions/{questionId}/images/{uuid}.webp
-   */
-  async uploadQuestionImage(quizId, questionId, fileBuffer, originalName = "image.png") {
-    if (!questionId) throw new ApiError(StatusCodes.BAD_REQUEST, "Question ID is required");
-
-    // If quizId not provided, fetch from Question record
-    let targetQuizId = quizId;
-    if (!targetQuizId) {
-      const q = await prisma.question.findUnique({
-        where: { id: questionId },
-        select: { quizId: true },
+    try {
+      await this.db.quiz.update({
+        where: { id: quizId, authorId: userId, coverKey: quiz.coverKey },
+        data: { coverKey: storageKey, coverUrl },
       });
-      if (!q) throw new ApiError(StatusCodes.NOT_FOUND, "Question not found");
-      targetQuizId = q.quizId;
+    } catch (error) {
+      await this.driver.delete(storageKey);
+      if (error.code === "P2025") throw new ApiError(409, "Ảnh bìa vừa thay đổi. Hãy tải lại đề thi.");
+      throw error;
     }
-
-    // 1. Optimize Question Image
-    const { buffer, width, height, size } = await this.optimizeImage(fileBuffer, {
-      maxWidth: 1920,
-      maxHeight: 1080,
-      quality: 85,
-    });
-
-    const fileUuid = crypto.randomUUID().replace(/-/g, "");
-    const storageKey = `quizzes/${targetQuizId}/questions/${questionId}/images/${fileUuid}.webp`;
-
-    const publicUrl = await this.driver.upload(buffer, storageKey, "image/webp");
-
-    // 2. Count existing media for ordering
-    const count = await prisma.questionMedia.count({ where: { questionId } });
-
-    // 3. Save QuestionMedia record
-    const media = await prisma.questionMedia.create({
-      data: {
-        questionId,
-        type: "IMAGE",
-        originalName,
-        storageKey,
-        mimeType: "image/webp",
-        size,
-        width,
-        height,
-        order: count,
-      },
-    });
-
-    return {
-      id: media.id,
-      storageKey,
-      url: publicUrl,
-      width,
-      height,
-      size,
-    };
+    if (isQuizMediaKey(quiz.coverKey, quizId) && quiz.coverKey.startsWith(directory)) {
+      await this.driver.delete(quiz.coverKey);
+    }
+    return { storageKey, coverKey: storageKey, coverUrl, url: coverUrl };
   }
 
-  /**
-   * Upload an image belonging to a specific answer/option.
-   */
-  async uploadAnswerImage(quizId, answerId, fileBuffer, originalName = "image.png") {
-    if (!answerId) throw new ApiError(StatusCodes.BAD_REQUEST, "Answer ID is required");
-
-    const answer = await prisma.answer.findUnique({
-      where: { id: answerId },
-      select: { question: { select: { id: true, quizId: true } } },
-    });
-    if (!answer) throw new ApiError(StatusCodes.NOT_FOUND, "Answer not found");
-
-    const targetQuizId = quizId || answer.question.quizId;
-    const { buffer, width, height, size } = await this.optimizeImage(fileBuffer, {
-      maxWidth: 1920,
-      maxHeight: 1080,
-      quality: 85,
-    });
-
-    const fileUuid = crypto.randomUUID().replace(/-/g, "");
-    const storageKey = `quizzes/${targetQuizId}/questions/${answer.question.id}/answers/${answerId}/images/${fileUuid}.webp`;
-    const publicUrl = await this.driver.upload(buffer, storageKey, "image/webp");
-    const count = await prisma.answerMedia.count({ where: { answerId } });
-
-    const media = await prisma.answerMedia.create({
-      data: {
-        answerId,
-        type: "IMAGE",
-        originalName,
-        storageKey,
-        mimeType: "image/webp",
-        size,
-        width,
-        height,
-        order: count,
-      },
-    });
-
-    return {
-      id: media.id,
-      storageKey,
-      url: publicUrl,
-      width,
-      height,
-      size,
-    };
+  async uploadQuestionImage(userId, questionId, fileBuffer, originalName) {
+    const question = await this.db.question.findUnique({ where: { id: questionId }, select: questionOwner });
+    return this.#attachImage(userId, question, null, fileBuffer, originalName);
   }
 
-  /**
-   * Delete Question Media
-   */
-  async deleteQuestionMedia(mediaId) {
-    const media = await prisma.questionMedia.findUnique({
-      where: { id: mediaId },
+  async uploadAnswerImage(userId, answerId, fileBuffer, originalName) {
+    const answer = await this.db.answer.findUnique({
+      where: { id: answerId }, select: { question: { select: questionOwner } },
     });
-    if (!media) throw new ApiError(StatusCodes.NOT_FOUND, "Media not found");
+    return this.#attachImage(userId, answer?.question, answerId, fileBuffer, originalName);
+  }
 
-    await this.driver.delete(media.storageKey);
-    await prisma.questionMedia.delete({ where: { id: mediaId } });
+  async #attachImage(userId, question, answerId, fileBuffer, originalName) {
+    assertAuthor(userId, question?.quiz);
+    const { buffer, width, height, size, mimeType } = await this.optimizeImage(fileBuffer);
+    const owner = answerId ? { answerId } : { questionId: question.id };
+    const suffix = answerId ? `/answers/${answerId}` : "";
+    const storageKey = `quizzes/${question.quizId}/questions/${question.id}${suffix}/images/${crypto.randomUUID()}.webp`;
+    const url = await this.driver.upload(buffer, storageKey, mimeType);
+    try {
+      const media = await this.db.$transaction(async tx => {
+        await assertQuizDefinitionEditable(tx, question.quizId, databaseSchema);
+        const model = answerId ? tx.answerMedia : tx.questionMedia;
+        const order = await model.count({ where: owner });
+        return model.create({
+          data: { ...owner, type: "IMAGE", originalName, storageKey, mimeType, size, width, height, order },
+        });
+      });
+      return { id: media.id, storageKey, url, width, height, size };
+    } catch (error) {
+      await this.driver.delete(storageKey);
+      throw error;
+    }
+  }
 
+  async deleteQuestionMedia(userId, mediaId) {
+    const media = await this.db.questionMedia.findUnique({
+      where: { id: mediaId }, select: { storageKey: true, question: { select: questionOwner } },
+    });
+    assertAuthor(userId, media?.question.quiz);
+    const { quizId, id: questionId } = media.question;
+    await this.db.$transaction(async tx => {
+      await assertQuizDefinitionEditable(tx, quizId, databaseSchema);
+      await tx.questionMedia.delete({ where: { id: mediaId, questionId } });
+    });
+    if (isQuizMediaKey(media.storageKey, quizId) &&
+        media.storageKey.startsWith(`quizzes/${quizId}/questions/${questionId}/images/`)) {
+      await this.driver.delete(media.storageKey);
+    }
     return { success: true };
   }
 
@@ -283,7 +206,7 @@ export class StorageService {
 
     await this.driver.upload(fileBuffer, storageKey, mimeType);
 
-    const importRecord = await prisma.quizImport.create({
+    const importRecord = await this.db.quizImport.create({
       data: {
         id: importId,
         userId,

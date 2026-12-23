@@ -1,4 +1,5 @@
 import { StatusCodes } from "http-status-codes";
+import { randomUUID } from "node:crypto";
 import ApiError from "../utils/ApiError.js";
 import { storageService } from "../services/storage/storage.service.js";
 
@@ -42,7 +43,7 @@ const uploadQuizCover = async (req, res, next) => {
       throw new ApiError(StatusCodes.BAD_REQUEST, "Thiếu ID đề thi!");
     }
 
-    const result = await storageService.uploadQuizCover(quizId, req.file.buffer);
+    const result = await storageService.uploadQuizCover(req.user.id, quizId, req.file.buffer);
 
     res.status(StatusCodes.OK).json({
       success: true,
@@ -62,10 +63,10 @@ const uploadQuestionImage = async (req, res, next) => {
     if (!req.file) {
       throw new ApiError(StatusCodes.BAD_REQUEST, "Vui lòng chọn hình ảnh câu hỏi!");
     }
-    const { questionId, quizId } = req.params;
+    const { questionId } = req.params;
 
     const result = await storageService.uploadQuestionImage(
-      quizId,
+      req.user.id,
       questionId,
       req.file.buffer,
       req.file.originalname
@@ -87,9 +88,9 @@ const uploadAnswerImage = async (req, res, next) => {
     if (!req.file) {
       throw new ApiError(StatusCodes.BAD_REQUEST, "Vui lòng chọn hình ảnh đáp án!");
     }
-    const { answerId, quizId } = req.params;
+    const { answerId } = req.params;
     const result = await storageService.uploadAnswerImage(
-      quizId,
+      req.user.id,
       answerId,
       req.file.buffer,
       req.file.originalname,
@@ -109,7 +110,7 @@ const uploadAnswerImage = async (req, res, next) => {
 const deleteQuestionMedia = async (req, res, next) => {
   try {
     const { mediaId } = req.params;
-    await storageService.deleteQuestionMedia(mediaId);
+    await storageService.deleteQuestionMedia(req.user.id, mediaId);
 
     res.status(StatusCodes.OK).json({
       success: true,
@@ -126,7 +127,7 @@ const uploadImportDocument = async (req, res, next) => {
     if (!req.file) {
       throw new ApiError(StatusCodes.BAD_REQUEST, "Vui lòng chọn tệp PDF hoặc DOCX để import!");
     }
-    const userId = req.user?.id || "system";
+    const userId = req.user.id;
 
     const result = await storageService.uploadImportSource(
       userId,
@@ -154,7 +155,7 @@ const uploadSingleImage = async (req, res, next) => {
 
     if (req.file.buffer) {
       const optimized = await storageService.optimizeImage(req.file.buffer);
-      const uuid = Date.now().toString();
+      const uuid = randomUUID();
       const storageKey = `system/temp/${uuid}.webp`;
       const url = await storageService.driver.upload(optimized.buffer, storageKey, "image/webp");
 

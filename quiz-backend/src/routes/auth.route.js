@@ -35,11 +35,36 @@ Router.post('/reset-password', loginLimiter, async (req, res, next) => {
  *             required:
  *               - email
  *               - password
- *               - name
+ *               - fullName
+ *               - studentCode
+ *               - majorId
+ *               - consent
  *             properties:
- *               name:
+ *               fullName:
  *                 type: string
  *                 example: "Nguyễn Văn A"
+ *               studentCode:
+ *                 type: string
+ *               majorId:
+ *                 type: string
+ *               classId:
+ *                 type: string
+ *                 nullable: true
+ *               consent:
+ *                 type: object
+ *                 required: [version, terms, account]
+ *                 properties:
+ *                   version:
+ *                     type: string
+ *                     enum: ["2026-12-22"]
+ *                   terms:
+ *                     type: boolean
+ *                     enum: [true]
+ *                     description: Người đăng ký chấp nhận điều khoản sử dụng.
+ *                   account:
+ *                     type: boolean
+ *                     enum: [true]
+ *                     description: Người đăng ký cho phép xử lý dữ liệu để tạo và xác thực tài khoản sinh viên.
  *               email:
  *                 type: string
  *                 format: email
@@ -52,7 +77,9 @@ Router.post('/reset-password', loginLimiter, async (req, res, next) => {
  *       201:
  *         description: Đăng ký bước đầu thành công, mã OTP đã gửi qua email
  *       400:
- *         description: Email đã tồn tại hoặc dữ liệu không hợp lệ
+ *         description: Dữ liệu hoặc xác nhận đăng ký không hợp lệ
+ *       409:
+ *         description: Email hoặc mã sinh viên đã được sử dụng
  *       429:
  *         description: Quá nhiều yêu cầu đăng ký (Rate limited)
  */

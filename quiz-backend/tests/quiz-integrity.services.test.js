@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {createQuizService} from '../src/services/quiz.service.js';
 import {createQuestionService} from '../src/services/question.service.js';
 import {createQuizSectionService} from '../src/services/quizSection.service.js';
+import { StorageService, isQuizMediaKey } from '../src/services/storage/storage.service.js';
+import sharp from 'sharp';
 
 const quiz={id:'quiz',authorId:'author',status:'PUBLISHED',majorScope:'SPECIFIC_MAJORS',quizMajors:[{majorId:'allowed'}],questions:[{id:'question',explanation:'Secret solution',answers:[{id:'answer',content:'A',isCorrect:true}]}],sections:[{id:'section',questions:[{id:'question',explanation:'Secret solution',answers:[{id:'answer',content:'A',isCorrect:true}]}]}]};
 
@@ -49,4 +51,63 @@ test('quiz editor preserves the advanced parent version after updating metadata'
   const result=await createQuizService(db).updateQuiz('quiz','author',{title:'Edited title'});
   assert.equal(result.title,'Edited title');
   assert.ok(result.updatedAt>previous);
+});
+
+function mediaFixture() {
+  const question = { id: 'q', quizId: 'quiz', quiz };
+  const storageKey = 'quizzes/quiz/questions/q/images/one.webp';
+  const files = new Set([storageKey]);
+  const driver = {
+    upload: async (_, key) => { files.add(key); return '/storage/' + key; },
+    delete: async key => files.delete(key),
+  };
+  const media = { count: async () => 0, create: async ({ data }) => ({ id: 'media', ...data }) };
+  const db = {
+    quiz: { findUnique: async () => ({ ...quiz, coverKey: null }), update: async () => ({}) },
+    question: { findUnique: async () => question },
+    answer: { findUnique: async () => ({ question }) },
+    questionMedia: { ...media, findUnique: async () => ({ question, storageKey }), delete: async () => ({}) },
+    answerMedia: media,
+    quizAttempt: { count: async () => 0 },
+    $queryRaw: async () => [{ id: 'quiz', updatedAt: new Date() }],
+    $transaction: async callback => callback(db),
+  };
+  return { db, files, storageKey, storage: new StorageService(driver, db) };
+}
+
+test('only the quiz author may attach or remove media, before any file write', async () => {
+  const { storage, files, storageKey } = mediaFixture();
+  const image = Buffer.from('invalid image');
+  for (const run of [
+    () => storage.uploadQuizCover('another', 'quiz', image),
+    () => storage.uploadQuestionImage('another', 'q', image),
+    () => storage.uploadAnswerImage('another', 'a', image),
+    () => storage.deleteQuestionMedia('another', 'media'),
+  ]) await assert.rejects(run(), { statusCode: 403 });
+  await assert.rejects(storage.uploadQuizCover('author', 'quiz', image), { statusCode: 400 });
+  assert.deepEqual([...files], [storageKey]);
+});
+
+test('media mutations bind to the actual parent quiz and preserve attempts and unrelated files', async () => {
+  const { db, storage, files, storageKey } = mediaFixture();
+  const image = await sharp({ create: { width: 2, height: 2, channels: 3, background: 'white' } }).png().toBuffer();
+  const results = [
+    await storage.uploadQuizCover('author', 'quiz', image),
+    await storage.uploadQuestionImage('author', 'q', image),
+    await storage.uploadAnswerImage('author', 'a', image),
+  ];
+  for (const result of results) {
+    assert.ok(isQuizMediaKey(result.storageKey, 'quiz'));
+    assert.equal(isQuizMediaKey(result.storageKey, 'other'), false);
+  }
+  assert.equal(isQuizMediaKey('quizzes/quiz/cover/../other/file.webp', 'quiz'), false);
+  const original = [...files];
+  db.quizAttempt.count = async () => 1;
+  await assert.rejects(storage.uploadQuestionImage('author', 'q', image), { statusCode: 409 });
+  await assert.rejects(storage.uploadAnswerImage('author', 'a', image), { statusCode: 409 });
+  await assert.rejects(storage.deleteQuestionMedia('author', 'media'), { statusCode: 409 });
+  assert.deepEqual([...files], original);
+  db.quizAttempt.count = async () => 0;
+  await storage.deleteQuestionMedia('author', 'media');
+  assert.equal(files.has(storageKey), false);
 });

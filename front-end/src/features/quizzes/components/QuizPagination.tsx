@@ -27,6 +27,7 @@ export const QuizPagination: React.FC<QuizPaginationProps> = ({
         totalPages={totalPages}
         totalItems={totalItems}
         pageSize={pageSize}
+        pageSizeOptions={[10, 15, 20, 50]}
         onPageChange={onPageChange}
         onPageSizeChange={onPageSizeChange}
       />

@@ -1,10 +1,11 @@
+import { SearchableSelect } from "./searchable-select";
 import React from "react";
 import {
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
-  ChevronDown,
+
 } from "lucide-react";
 
 export interface PaginationProps {
@@ -36,32 +37,13 @@ export const Pagination: React.FC<PaginationProps> = ({
 
   // Thuật toán hiển thị dải số trang kèm dấu ...
   const getPageNumbers = () => {
-    const delta = 2;
-    const range: number[] = [];
-    const rangeWithDots: Array<number | string> = [];
-    let l: number | undefined;
-
-    for (let i = 1; i <= totalPages; i++) {
-      if (
-        i === 1 ||
-        i === totalPages ||
-        (i >= currentPage - delta && i <= currentPage + delta)
-      ) {
-        range.push(i);
-      }
-    }
-
-    for (const i of range) {
-      if (l) {
-        if (i - l === 2) {
-          rangeWithDots.push(l + 1);
-        } else if (i - l !== 1) {
-          rangeWithDots.push("...");
-        }
-      }
-      rangeWithDots.push(i);
-      l = i;
-    }
+    const from = Math.max(2, currentPage - 1);
+    const to = Math.min(totalPages - 1, currentPage + 1);
+    const rangeWithDots: Array<number | string> = [1];
+    if (from > 2) rangeWithDots.push("...");
+    for (let index = from; index <= to; index++) rangeWithDots.push(index);
+    if (to < totalPages - 1) rangeWithDots.push("...");
+    if (totalPages > 1) rangeWithDots.push(totalPages);
 
     return rangeWithDots;
   };
@@ -79,7 +61,7 @@ export const Pagination: React.FC<PaginationProps> = ({
         onClick={() => onPageChange(1)}
         className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200 disabled:opacity-25 disabled:hover:bg-transparent disabled:cursor-not-allowed transition-colors"
         title="Trang đầu"
-        aria-label="First page"
+        aria-label="Trang đầu"
       >
         <ChevronsLeft className="h-4 w-4" />
       </button>
@@ -91,13 +73,13 @@ export const Pagination: React.FC<PaginationProps> = ({
         onClick={() => onPageChange(currentPage - 1)}
         className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200 disabled:opacity-25 disabled:hover:bg-transparent disabled:cursor-not-allowed transition-colors"
         title="Trang trước"
-        aria-label="Previous page"
+        aria-label="Trang trước"
       >
         <ChevronLeft className="h-4 w-4" />
       </button>
 
       {/* Danh sách các số trang */}
-      <div className="flex items-center gap-1">
+      <div className="hidden items-center gap-1 md:flex">
         {pageNumbers.map((p, idx) => {
           if (p === "...") {
             return (
@@ -116,11 +98,13 @@ export const Pagination: React.FC<PaginationProps> = ({
           return (
             <button
               key={`page-${pageNum}`}
+              aria-current={isActive ? "page" : undefined}
+              aria-label={`Trang ${pageNum}`}
               type="button"
               onClick={() => onPageChange(pageNum)}
               className={`flex h-8 w-8 items-center justify-center rounded-xl font-medium text-xs transition-all cursor-pointer ${
                 isActive
-                  ? "bg-blue-600 text-white font-semibold shadow-xs"
+                  ? "bg-indigo-600 text-white font-semibold shadow-xs"
                   : "text-slate-600 hover:bg-slate-100 hover:text-blue-600 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-blue-400"
               }`}
             >
@@ -137,7 +121,7 @@ export const Pagination: React.FC<PaginationProps> = ({
         onClick={() => onPageChange(currentPage + 1)}
         className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200 disabled:opacity-25 disabled:hover:bg-transparent disabled:cursor-not-allowed transition-colors"
         title="Trang tiếp"
-        aria-label="Next page"
+        aria-label="Trang tiếp"
       >
         <ChevronRight className="h-4 w-4" />
       </button>
@@ -149,7 +133,7 @@ export const Pagination: React.FC<PaginationProps> = ({
         onClick={() => onPageChange(totalPages)}
         className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200 disabled:opacity-25 disabled:hover:bg-transparent disabled:cursor-not-allowed transition-colors"
         title="Trang cuối"
-        aria-label="Last page"
+        aria-label="Trang cuối"
       >
         <ChevronsRight className="h-4 w-4" />
       </button>
@@ -157,7 +141,7 @@ export const Pagination: React.FC<PaginationProps> = ({
       {/* Thông tin Tổng số */}
       {totalItems !== undefined && (
         <span className="font-medium text-slate-600 dark:text-slate-400 px-1 select-none">
-          Tổng <strong className="text-blue-600 dark:text-blue-400 font-semibold">{totalItems}</strong>
+          Trang {currentPage} / {totalPages} · Tổng <strong className="text-blue-600 dark:text-blue-400 font-semibold">{totalItems}</strong>
         </span>
       )}
 
@@ -168,19 +152,11 @@ export const Pagination: React.FC<PaginationProps> = ({
 
       {/* Dropdown Chọn số lượng dòng mỗi trang */}
       {showPageSizeSelector && onPageSizeChange && (
-        <div className="relative inline-flex items-center">
-          <select
-            value={pageSize}
-            onChange={(e) => onPageSizeChange(Number(e.target.value))}
-            className="appearance-none rounded-xl border border-slate-200 bg-white pl-3 pr-8 py-1.5 text-xs font-medium text-slate-700 shadow-2xs hover:border-blue-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 focus:border-blue-500 focus:outline-none cursor-pointer transition-colors"
-          >
-            {pageSizeOptions.map((opt) => (
-              <option key={opt} value={opt}>
-                {opt} dòng mỗi trang
-              </option>
-            ))}
-          </select>
-          <ChevronDown className="pointer-events-none absolute right-2.5 h-3.5 w-3.5 text-slate-400" />
+        <div className="w-40">
+          <SearchableSelect size="sm" placeholder="Số dòng mỗi trang" searchPlaceholder="Tìm số dòng…"
+            value={String(pageSize)} allowClear={false} onChange={value => onPageSizeChange(Number(value))}
+            options={pageSizeOptions.map(opt => ({value: String(opt), label: `${opt} dòng / trang`}))}
+          />
         </div>
       )}
     </div>

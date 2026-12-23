@@ -8,12 +8,13 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test:converter": "node scripts/converter-golden.test.mjs",
+    "test:converter": "node scripts/converter-golden.test.mjs && node scripts/converter-smoke.test.mjs",
     "test:unit": "node scripts/converter-unit.test.mjs",
     "test:pet": "node scripts/pet-progress.test.mjs && node scripts/floating-pet.test.mjs",
-    "test:web": "node scripts/activity-session.test.mjs && node scripts/quiz-discovery.test.mjs && node scripts/room-sharing.test.mjs && node scripts/searchable-select.test.mjs && node scripts/room-qr.test.mjs && node scripts/deployment-routes.test.mjs"
+    "test:web": "node scripts/activity-session.test.mjs && node scripts/quiz-discovery.test.mjs && node scripts/room-sharing.test.mjs && node scripts/searchable-select.test.mjs && node scripts/room-qr.test.mjs && node scripts/deployment-routes.test.mjs && node scripts/permission-session.test.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/inter": "^5.3.2",
     "@reduxjs/toolkit": "^2.12.0",
     "@tailwindcss/cli": "^4.3.3",
     "@tailwindcss/vite": "^4.3.3",

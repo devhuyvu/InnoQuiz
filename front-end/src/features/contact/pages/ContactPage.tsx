@@ -1,8 +1,13 @@
 import React, { useState } from "react";
-import { MapPin, Send, CheckCircle2 } from "lucide-react";
+import { Link, useSearchParams } from "react-router-dom";
+import { MapPin, Send, CheckCircle2, ShieldCheck } from "lucide-react";
 import { Input, Select, Textarea, Button } from "../../../components/ui";
 import { useNotification } from "../../../components/Notification";
 import { communityApi } from "../../../services/api/Community.api";
+import { DATA_CONTROLLER } from "../../community/pages/legal-notice";
+
+const PRIVACY_TOPIC = "Quyền dữ liệu cá nhân";
+const COPYRIGHT_TOPIC = "Quyền tác giả và nội dung";
 
 const CONTACT_INFO = [
   {
@@ -14,14 +19,20 @@ const CONTACT_INFO = [
 
 const ContactPage = () => {
   const { showSuccess, showError } = useNotification();
+  const [search] = useSearchParams();
+  const topic = search.get("topic");
+  const initialCourse = topic === "privacy" ? PRIVACY_TOPIC
+    : topic === "copyright" ? COPYRIGHT_TOPIC : "Luyện thi THPT Quốc gia";
   const [isSending, setIsSending] = useState(false);
   const [formData, setFormData] = useState({
     fullName: "",
     phone: "",
-    course: "Luyện thi THPT Quốc gia",
+    course: initialCourse,
     note: "",
   });
-  const [isSubmitted, setIsSubmitted] = useState(false);
+  const [requestId, setRequestId] = useState("");
+  const privacy = formData.course === PRIVACY_TOPIC;
+  const copyright = formData.course === COPYRIGHT_TOPIC;
 
   const handleChange = (
     e: React.ChangeEvent<
@@ -38,43 +49,44 @@ const ContactPage = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSending) return;
-    setIsSending(true); setIsSubmitted(false);
+    setIsSending(true);
+    setRequestId("");
     try {
-      await communityApi.contact(formData);
-      setIsSubmitted(true);
-      showSuccess('Đã tiếp nhận yêu cầu', 'Yêu cầu của bạn đã được lưu cho đội ngũ hỗ trợ.');
-      setFormData({ fullName: '', phone: '', course: 'Luyện thi THPT Quốc gia', note: '' });
-    } catch { showError('Chưa gửi được yêu cầu', 'Vui lòng kiểm tra thông tin và thử lại sau.'); }
-    finally { setIsSending(false); }
+      const result = await communityApi.contact(formData);
+      setRequestId(result.id);
+      showSuccess("Đã tiếp nhận yêu cầu", "Yêu cầu của bạn đã được lưu cho đội ngũ hỗ trợ.");
+      setFormData({ fullName: "", phone: "", course: formData.course, note: "" });
+    } catch {
+      showError("Chưa gửi được yêu cầu", "Vui lòng kiểm tra thông tin và thử lại sau.");
+    } finally {
+      setIsSending(false);
+    }
   };
 
   return (
-    <div className="base-container py-8 md:py-12">
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 lg:gap-12 items-stretch">
-        {/* Left Column: Heading, Banner Card & Contact Information */}
-        <div className="w-full flex flex-col justify-between h-full space-y-6">
+    <div className="base-container py-2 md:py-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-12 items-start">
+        <div className="min-w-0 space-y-6">
           <div>
             {/* Main Heading */}
             <span className="text-xs font-bold uppercase tracking-wider text-[#4F46E5] dark:text-indigo-400 bg-[#EEF2FF] dark:bg-indigo-950/70 px-3 py-1 rounded-full border border-[#C7D2FE] dark:border-indigo-800/40">
               Hỗ trợ người học
             </span>
             <h1 className="text-3xl sm:text-4xl font-extrabold text-[#0F172A] dark:text-white tracking-tight mt-3">
-              Liên hệ với chúng tôi
+              {privacy ? "Yêu cầu về dữ liệu cá nhân" : copyright ? "Báo vi phạm bản quyền" : "Liên hệ với chúng tôi"}
             </h1>
             {/* Subtitle */}
             <p className="mt-2 text-[#475569] dark:text-slate-400 text-sm sm:text-base leading-relaxed">
-              Hãy để lại thông tin, đội ngũ Inno Quiz sẽ phản hồi trong thời gian sớm nhất.
+              {privacy
+                ? "Nêu loại dữ liệu và việc bạn muốn thực hiện, chẳng hạn xem, sửa, xóa hoặc rút lại sự đồng ý. Bạn có thể cần xác minh quyền đối với dữ liệu đó."
+                : copyright
+                  ? "Cho biết đường dẫn đề, tên tác phẩm gốc, phần bị sử dụng và quyền của bạn đối với tác phẩm."
+                  : "Chọn chủ đề và mô tả vấn đề. Đội ngũ Inno Quiz có thể liên hệ qua số điện thoại bạn cung cấp."}
             </p>
 
-            {/* Support Preview / Banner Card */}
-            <div className="mt-6 bg-white dark:bg-[#111827] rounded-3xl p-3 sm:p-4 border border-[#E2E8F0] dark:border-slate-800 shadow-xs overflow-hidden transition-colors">
-              <div className="relative rounded-2xl overflow-hidden bg-[#EEF2FF] dark:bg-slate-800">
-                <img
-                  src="https://images.unsplash.com/photo-1522202176988-66273c2fd55f?auto=format&fit=crop&w=1200&q=80"
-                  alt="Tư vấn Inno Quiz"
-                  className="w-full h-auto max-h-75 object-cover rounded-2xl transition-transform duration-500 hover:scale-[1.02]"
-                />
-              </div>
+            <div className="mt-5 flex gap-3 rounded-xl bg-indigo-50 p-4 text-sm leading-6 text-slate-700 dark:bg-indigo-950/60 dark:text-slate-200">
+              <ShieldCheck className="mt-0.5 size-5 shrink-0 text-indigo-700 dark:text-indigo-300" aria-hidden="true" />
+              <p>Chỉ cung cấp thông tin cần thiết. Không gửi mật khẩu, mã xác thực hoặc ảnh giấy tờ tùy thân.</p>
             </div>
           </div>
 
@@ -102,17 +114,8 @@ const ContactPage = () => {
         </div>
 
         {/* Right Column: Form Container */}
-        <div className="w-full h-full flex flex-col">
-          <div className="w-full h-full bg-white dark:bg-[#111827] rounded-3xl p-6 sm:p-8 md:p-10 border border-[#E2E8F0] dark:border-slate-800 shadow-xs flex flex-col justify-between relative transition-colors">
-            {isSubmitted && (
-              <div className="mb-6 p-4 rounded-2xl bg-[#ECFDF5] dark:bg-emerald-950/60 border border-[#10B981]/30 dark:border-emerald-800/60 text-[#047857] dark:text-emerald-300 text-sm font-medium flex items-center gap-2 animate-in fade-in duration-300">
-                <CheckCircle2 className="w-5 h-5 shrink-0 text-[#10B981] dark:text-emerald-400" />
-                <span>
-                  Gửi yêu cầu thành công! Chúng tôi sẽ liên hệ lại với bạn trong thời gian sớm nhất.
-                </span>
-              </div>
-            )}
-
+        <div className="min-w-0">
+          <div className="bg-white dark:bg-[#111827] rounded-2xl p-4 sm:p-7 border border-[#E2E8F0] dark:border-slate-800 shadow-xs">
             <form
               onSubmit={handleSubmit}
               className="flex flex-col justify-between h-full space-y-5 sm:space-y-6"
@@ -143,14 +146,15 @@ const ContactPage = () => {
                 placeholder="Nhập số điện thoại"
               />
 
-              {/* Khóa học quan tâm */}
               <Select
-                label="Chủ đề tư vấn"
+                label="Chủ đề hỗ trợ"
                 id="course"
                 name="course"
                 value={formData.course}
                 onChange={handleChange}
               >
+                <option value={PRIVACY_TOPIC}>{PRIVACY_TOPIC}</option>
+                <option value={COPYRIGHT_TOPIC}>{COPYRIGHT_TOPIC}</option>
                 <option value="Luyện thi THPT Quốc gia">
                   Luyện thi THPT Quốc gia
                 </option>
@@ -176,14 +180,25 @@ const ContactPage = () => {
                 maxLength={4000}
                 value={formData.note}
                 onChange={handleChange}
-                placeholder="Nhập nội dung cần tư vấn..."
+                placeholder={privacy ? "Ví dụ, tôi muốn nhận bản sao kết quả học kỳ 1…" : copyright ? "Đường dẫn đề và thông tin về tác phẩm gốc…" : "Nhập nội dung cần hỗ trợ…"}
               />
 
-              {/* Submit Button */}
-              <div className="flex justify-end pt-2 mt-auto">
+              <p className="text-sm leading-6 text-slate-600 dark:text-slate-300">
+                Khi gửi, bạn cho phép {DATA_CONTROLLER} lưu họ tên, số điện thoại, chủ đề và lời nhắn để xử lý yêu cầu và liên hệ lại.{" "}
+                <Link to="/privacy" target="_blank" rel="noopener noreferrer" className="font-medium text-indigo-700 underline dark:text-indigo-300">Xem quyền riêng tư<span className="sr-only"> (mở thẻ mới)</span></Link>
+              </p>
+              {requestId && (
+                <div role="status" className="flex items-start gap-2 rounded-xl bg-emerald-50 p-4 text-sm text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200">
+                  <CheckCircle2 aria-hidden="true" className="size-5 shrink-0" />
+                  <span className="min-w-0">Đã gửi yêu cầu. Hãy lưu mã này để liên hệ lại.
+                    <strong className="mt-1 block break-all">{requestId}</strong>
+                  </span>
+                </div>
+              )}
+              <div className="flex justify-end">
                 <Button type="submit" variant="primary" size="lg" disabled={isSending}>
                   <Send className="w-4 h-4" />
-                  {isSending ? 'Đang gửi…' : 'Gửi Yêu Cầu'}
+                  {isSending ? "Đang gửi…" : "Gửi yêu cầu"}
                 </Button>
               </div>
             </form>

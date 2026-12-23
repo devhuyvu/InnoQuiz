@@ -24,10 +24,18 @@ D. Đáp án D
 Đáp án: C`;
 
 export const TemplateGuideModal: React.FC<TemplateGuideModalProps> = ({ open, onClose }) => {
+  const dialogRef = React.useRef<HTMLDialogElement>(null);
+  React.useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog || !open) return;
+    dialog.showModal();
+    return () => dialog.close();
+  }, [open]);
+
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-labelledby="template-guide-title">
+    <dialog ref={dialogRef} onCancel={onClose} aria-labelledby="template-guide-title" className="m-auto w-full max-w-3xl rounded-2xl bg-transparent p-0 backdrop:bg-black/60">
       <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-950">
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
           <div className="flex items-center gap-2">
@@ -50,6 +58,8 @@ export const TemplateGuideModal: React.FC<TemplateGuideModalProps> = ({ open, on
           </pre>
           <ul className="list-disc space-y-1 pl-5 text-xs text-slate-600 dark:text-slate-300">
             <li>Hỗ trợ A./A)/A: và đáp án viết thường a/b/c/d.</li>
+            <li>Với đề đọc hiểu, đặt dòng “Đọc đoạn văn sau và trả lời câu 1–3” trước đoạn văn. Mỗi câu từ 1 đến 3 sẽ kèm đoạn đọc.</li>
+            <li>PDF cần có lớp văn bản. Hãy dùng OCR với bản quét trước khi nhập.</li>
             <li>Các đáp án nằm cùng dòng cũng được tách tự động.</li>
             <li>Câu không có đáp án hoặc có xung đột sẽ được đánh dấu cần kiểm tra.</li>
             <li>Có thể chèn hình ảnh trong câu hỏi hoặc trong đáp án.</li>
@@ -66,6 +76,6 @@ export const TemplateGuideModal: React.FC<TemplateGuideModalProps> = ({ open, on
           </a>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 };

@@ -1,9 +1,8 @@
-import { activityResultVisible } from "../domain/activities.js";
+import { activityResultVisible, assertActivityMembership, canManageActivity, validateActivity } from "../domain/activities.js";
 import { randomBytes } from "node:crypto";
 import { prisma } from "../config/DB.js";
 import ApiError from "../utils/ApiError.js";
 import { createAttemptService } from "./attempt.service.js";
-import { validateActivity, assertActivityMembership } from "../domain/activities.js";
 
 const isStaff = (user) => ["ADMIN", "TEACHER"].includes(user.role);
 const classView = {
@@ -58,7 +57,7 @@ export function createActivityService(db = prisma) {
       },
     });
     if (!activity) throw new ApiError(404, "Không tìm thấy hoạt động");
-    const owner = user.role === "ADMIN" || activity.teacherId === userId;
+    const owner = canManageActivity(activity, user);
     if (manage && !owner)
       throw new ApiError(403, "Bạn không quản lý hoạt động này");
     if (!owner && activity.status === "DRAFT")
@@ -80,7 +79,11 @@ export function createActivityService(db = prisma) {
       const user=await actor(userId);
       if(!isStaff(user)) throw new ApiError(403,'Chỉ giảng viên hoặc quản trị viên được chọn lớp');
       const [academic,study]=await Promise.all([
-        db.academicClass.findMany({where:{status:'ACTIVE',...(user.role==='TEACHER'&&user.majorId?{majorId:user.majorId}:{})},select:{id:true,name:true,code:true},orderBy:[{name:'asc'},{id:'asc'}]}),
+        user.role === 'TEACHER' && !user.majorId ? [] : db.academicClass.findMany({
+          where: { status: 'ACTIVE', ...(user.role === 'TEACHER' ? { majorId: user.majorId } : {}) },
+          select: { id: true, name: true, code: true },
+          orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        }),
         db.studyClass.findMany({where:user.role==='ADMIN'?{}:{teacherId:userId},select:{id:true,name:true,code:true},orderBy:[{name:'asc'},{id:'asc'}]}),
       ]);
       return [...academic.map(c=>({id:c.id,name:c.name,code:c.code,kind:'ACADEMIC'})),...study.map(c=>({id:c.id,name:c.name,code:c.code,kind:'STUDY'}))];
@@ -246,7 +249,10 @@ export function createActivityService(db = prisma) {
       }
       if(data.academicClassId) {
         const academicClass=await db.academicClass.findUnique({where:{id:data.academicClassId},select:{id:true,status:true,majorId:true}});
-        if(!academicClass||academicClass.status!=='ACTIVE'||(user.role==='TEACHER'&&user.majorId&&academicClass.majorId!==user.majorId)) throw new ApiError(403,'Lớp hành chính không hoạt động hoặc không thuộc phạm vi giảng dạy');
+        if (!academicClass || academicClass.status !== 'ACTIVE' ||
+            (user.role === 'TEACHER' && (!user.majorId || academicClass.majorId !== user.majorId))) {
+          throw new ApiError(403, 'Lớp hành chính không hoạt động hoặc không thuộc phạm vi giảng dạy');
+        }
       }
       return db.learningActivity.create({
         data: {

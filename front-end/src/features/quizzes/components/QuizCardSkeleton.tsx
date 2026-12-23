@@ -2,7 +2,7 @@ import React from "react";
 
 export const QuizCardSkeleton: React.FC = () => {
   return (
-    <div className="bg-white dark:bg-[#111827] rounded-2xl border border-[#E2E8F0] dark:border-slate-800 p-5 shadow-xs animate-pulse flex flex-col justify-between h-[230px]">
+    <div className="bg-white dark:bg-[#111827] rounded-2xl border border-[#E2E8F0] dark:border-slate-800 p-5 shadow-xs animate-pulse flex flex-col justify-between h-[281px]">
       <div>
         <div className="flex items-center justify-between mb-3">
           <div className="w-20 h-6 bg-slate-200 dark:bg-slate-800 rounded-lg" />

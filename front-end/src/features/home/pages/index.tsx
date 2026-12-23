@@ -1,23 +1,25 @@
-import HomePage2 from "./HomePage2";
-import HomePage3 from "./HomePage3";
-import HomePage4 from "./HomePage4";
+import { useSelector } from "react-redux";
+import type { RootState } from "../../../store";
 import DashboardLayout from "../../../layouts/Dashboard";
-import HomePage1 from "./HomePage1";
+import StudyBanner from "./HomePage1";
+import PersonalLinks from "./HomePage2";
+import PublishedQuizzesSection from "./HomePage3";
+import ImportBanner from "./HomePage4";
 import LearningModesHomeSection from "../components/LearningModesHomeSection";
 import StudyPetCard from "../../pet/StudyPetCard";
 
 export default function HomePage() {
+  const signedIn = useSelector((state: RootState) => Boolean(state.auth.user));
   return (
-    <>
-      <DashboardLayout>
-        <HomePage1 />
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8"><StudyPetCard /></div>
+    <DashboardLayout>
+      <div className="base-container space-y-6 sm:space-y-8">
+        <StudyBanner />
         <LearningModesHomeSection />
-        <HomePage2 />
-        <HomePage3 />
-        <HomePage4 />
-      </DashboardLayout>
-    </>
+        <PublishedQuizzesSection />
+        <ImportBanner />
+        {signedIn && <PersonalLinks />}
+        <StudyPetCard />
+      </div>
+    </DashboardLayout>
   );
 }
-

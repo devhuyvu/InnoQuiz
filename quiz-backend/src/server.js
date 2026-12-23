@@ -33,9 +33,10 @@ try {
 } catch (err) {
   console.warn('[Storage] Unable to create storageDir:', err.message);
 }
-app.use('/storage', express.static(storageDir));
-app.use('/quizzes', express.static(path.join(storageDir, 'quizzes')));
-app.use(express.static(storageDir));
+// Không công khai tài liệu gốc trong storage/imports qua đường dẫn tĩnh hoặc bí danh.
+for (const directory of ['quizzes', 'users', 'system']) {
+  app.use([`/storage/${directory}`, `/${directory}`], express.static(path.join(storageDir, directory)));
+}
 
 const uploadsDir = path.join(baseStorageRoot, 'uploads');
 try {

@@ -10,7 +10,7 @@ import {
 export { decodeHtmlEntities, decodeLegacyEncodedLineBreaks };
 
 export const HIDDEN_CONTROL_CHARACTERS =
-  /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
+  /[^\t\n\r\u0020-\u007E\u0080-\uFFFF]/g;
 
 const VN_ACCENTS_REGEX = /[àáảãạăằắẳẵặâầấẩẪẬèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]/i;
 

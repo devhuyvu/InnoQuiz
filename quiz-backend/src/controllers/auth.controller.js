@@ -3,8 +3,8 @@ import { authServices } from "../services/auth.service.js";
 
 const register = async (req, res, next) => {
   try {
-    const { email, password, name, fullName, studentCode, majorId, classId } =
-      req.body;
+    const { email, password, name, fullName, studentCode, majorId, classId, consent } =
+      req.body ?? {};
     const result = await authServices.register({
       email,
       password,
@@ -13,6 +13,7 @@ const register = async (req, res, next) => {
       studentCode,
       majorId,
       classId,
+      consent,
       req,
     });
     res.status(StatusCodes.CREATED).json({

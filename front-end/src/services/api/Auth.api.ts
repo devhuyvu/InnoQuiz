@@ -1,14 +1,19 @@
 import { publicApi, privateApi } from "../../utils/axiosInstance";
 import { getProfile } from "./User.api";
+import type { NOTICE_VERSION } from "../../features/community/pages/legal-notice";
 
 export interface RegisterPayload {
   email: string;
   password: string;
-  name?: string;
-  fullName?: string;
-  studentCode?: string;
-  majorId?: string;
+  fullName: string;
+  studentCode: string;
+  majorId: string;
   classId?: string | null;
+  consent: {
+    version: typeof NOTICE_VERSION;
+    terms: boolean;
+    account: boolean;
+  };
 }
 
 export interface VerifyEmailPayload {
@@ -34,28 +39,7 @@ export const authApi = {
     return data;
   },
 
-  async register(
-    emailOrPayload: string | RegisterPayload,
-    password?: string,
-    name?: string,
-    studentCode?: string,
-    majorId?: string,
-    classId?: string | null
-  ) {
-    let payload: RegisterPayload;
-    if (typeof emailOrPayload === "object") {
-      payload = emailOrPayload;
-    } else {
-      payload = {
-        email: emailOrPayload,
-        password: password || "",
-        name: name || "",
-        studentCode,
-        majorId,
-        classId,
-      };
-    }
-
+  async register(payload: RegisterPayload) {
     const { data } = await publicApi.post("/auth/register", payload);
     return data;
   },

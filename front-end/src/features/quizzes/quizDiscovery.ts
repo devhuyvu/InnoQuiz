@@ -12,3 +12,8 @@ export function readQuizFilters(params: URLSearchParams) {
 export function quizModeForPath(pathname: string): ExamMode | undefined {
   return ({ '/practice': 'PRACTICE', '/mock-exam': 'MOCK_EXAM', '/flashcards': 'FLASHCARD' } as const)[pathname as '/practice' | '/mock-exam' | '/flashcards'];
 }
+
+export function readPageSize(params: URLSearchParams) {
+  const size = Number(params.get("limit"));
+  return [10, 15, 20, 50].includes(size) ? size : 10;
+}
