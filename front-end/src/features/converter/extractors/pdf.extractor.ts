@@ -1,9 +1,11 @@
 import * as pdfjsLib from "pdfjs-dist";
 import pdfjsWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import type { PDFDocumentProxy, PDFPageProxy, TextItem } from "pdfjs-dist/types/src/display/api";
-import type { DocumentBlock, ExtractedImage } from "../types/converter.types";
+import type { DocumentBlock, ExtractedImage, PdfAnswerMark } from "../types/converter.types";
 import type { ReadDocumentOptions } from "../../../utils/fileDocumentReader";
 import { decodeLegacyEncodedLineBreaks } from "../normalizers/legacy-linebreak.normalizer";
+
+import { readPdfAnswerColors, type PdfTextLine, type PdfTextRun } from "./pdf-answer-colors";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfjsWorker;
 
@@ -343,145 +345,116 @@ async function extractPages(
       pageExtractedImages.push({ y: item.y, image: item.image });
     }
 
-    // 3. Gom các mục văn bản theo từng dòng kèm tọa độ Y
-    const textLines: { y: number; text: string; x: number }[] = [];
-    let currentLineY: number | null = null;
-    let currentLineText = "";
-    let currentLineMinX = 0;
-    let lastX: number | null = null;
+    const textLines: PdfTextLine[] = [];
+    let lineY: number | null = null;
+    let text = "";
+    let runs: PdfTextRun[] = [];
+    let lastX = 0;
     let lastWidth = 0;
 
+    const finishLine = () => {
+      if (lineY !== null && text.trim()) {
+        textLines.push({ y: lineY, raw: text, text: decodeLegacyEncodedLineBreaks(text.trim()), runs });
+      }
+      lineY = null;
+      text = "";
+      runs = [];
+    };
+
     for (const item of textContent.items) {
-      if (!isTextItem(item)) continue;
-      if (!item.str && !item.hasEOL) continue;
-
-      const itemY = Math.max(0, viewport.height - item.transform[5]);
-      const currentX = item.transform[4] || 0;
-
-      if (currentLineY === null || Math.abs(itemY - currentLineY) > 5) {
-        if (currentLineText.trim()) {
-          textLines.push({
-            y: currentLineY ?? itemY,
-            text: decodeLegacyEncodedLineBreaks(currentLineText.trim()),
-            x: currentLineMinX,
-          });
-        }
-        currentLineY = itemY;
-        currentLineMinX = currentX;
-        currentLineText = item.str;
-      } else {
-        const gap = currentX - (lastX !== null ? lastX + lastWidth : 0);
-        if (gap > 2.5 && !currentLineText.endsWith(" ") && !item.str.startsWith(" ")) {
-          currentLineText += " ";
-        }
-        currentLineText += item.str;
+      if (!isTextItem(item) || (!item.str && !item.hasEOL)) continue;
+      const y = Math.max(0, viewport.height - item.transform[5]);
+      const x = item.transform[4] || 0;
+      if (lineY === null || Math.abs(y - lineY) > 5) {
+        finishLine();
+        lineY = y;
+      } else if (x - lastX - lastWidth > 2.5 && !text.endsWith(" ") && !item.str.startsWith(" ")) {
+        text += " ";
       }
-
-      lastX = currentX;
+      if (item.str) {
+        runs.push({ start: text.length, item });
+        text += item.str;
+      }
+      lastX = x;
       lastWidth = item.width || 0;
+      if (item.hasEOL) finishLine();
+    }
+    finishLine();
 
-      if (item.hasEOL) {
-        if (currentLineText.trim()) {
-          textLines.push({
-            y: currentLineY,
-            text: decodeLegacyEncodedLineBreaks(currentLineText.trim()),
-            x: currentLineMinX,
-          });
+    const marks = await readPdfAnswerColors(pdf, page, ops, textLines, options?.signal).catch((error: unknown) => {
+      options?.signal?.throwIfAborted();
+      console.warn("Không đọc được màu đánh dấu trên trang PDF", pageNumber, error);
+      return [];
+    });
+    const marksByLine = new Map<number, PdfAnswerMark[]>();
+    for (const mark of marks) {
+      const entries = marksByLine.get(mark.lineIndex) ?? [];
+      entries.push(mark);
+      marksByLine.set(mark.lineIndex, entries);
+    }
+
+    const pushTextBlock = (indices: number[]) => {
+      const content = indices.map((index) => textLines[index].text).join("\n").trim();
+      if (!content) return;
+      let lineIndex = 0;
+      const pdfAnswerMarks: PdfAnswerMark[] = [];
+      for (const index of indices) {
+        const decodedLines = textLines[index].text.split("\n");
+        if (decodedLines.length === 1) {
+          for (const mark of marksByLine.get(index) ?? []) pdfAnswerMarks.push({ ...mark, lineIndex });
         }
-        currentLineY = null;
-        currentLineText = "";
+        lineIndex += decodedLines.length;
       }
-    }
-    if (currentLineText.trim() && currentLineY !== null) {
-      textLines.push({
-        y: currentLineY,
-        text: decodeLegacyEncodedLineBreaks(currentLineText.trim()),
-        x: currentLineMinX,
+      blocks.push({
+        id: createAssetId(),
+        kind: "TEXT",
+        type: "TEXT",
+        content,
+        rawText: content,
+        normalizedText: content,
+        order,
+        page: pageNumber,
+        sourceName: file.name,
+        sourceFormat: "PDF",
+        source: { fileName: file.name, pageNumber, blockIndex: order },
+        ...(pdfAnswerMarks.length ? { pdfAnswerMarks } : {}),
       });
-    }
+      order += 1;
+    };
 
-    // 4. Kết hợp văn bản và hình ảnh theo thứ tự Y từ trên xuống dưới
     if (pageExtractedImages.length > 0) {
       type MixedItem =
-        | { type: "TEXT"; y: number; text: string; x: number }
+        | { type: "TEXT"; y: number; index: number }
         | { type: "IMAGE"; y: number; image: ExtractedImage };
-
       const mixedItems: MixedItem[] = [
-        ...textLines.map((l): MixedItem => ({ type: "TEXT", y: l.y, text: l.text, x: l.x })),
+        ...textLines.map((line, index): MixedItem => ({ type: "TEXT", y: line.y, index })),
         ...pageExtractedImages.map((img): MixedItem => ({ type: "IMAGE", y: img.y, image: img.image })),
       ].sort((a, b) => a.y - b.y);
 
-      let textBuffer: string[] = [];
-
-      const flushTextBuffer = () => {
-        if (textBuffer.length > 0) {
-          const content = textBuffer.join("\n").trim();
-          if (content) {
-            blocks.push({
-              id: createAssetId(),
-              kind: "TEXT",
-              type: "TEXT",
-              content,
-              rawText: content,
-              normalizedText: content,
-              order,
-              page: pageNumber,
-              sourceName: file.name,
-              source: {
-                fileName: file.name,
-                pageNumber,
-                blockIndex: order,
-              },
-            });
-            order += 1;
-          }
-          textBuffer = [];
-        }
-      };
-
+      let textBuffer: number[] = [];
       for (const item of mixedItems) {
         if (item.type === "TEXT") {
-          textBuffer.push(item.text);
-        } else {
-          flushTextBuffer();
-          blocks.push({
-            id: createAssetId(),
-            kind: "IMAGE",
-            type: "IMAGE",
-            image: { ...item.image, blockIndex: order },
-            order,
-            page: pageNumber,
-            sourceName: file.name,
-            source: {
-              fileName: file.name,
-              pageNumber,
-              blockIndex: order,
-            },
-          });
-          order += 1;
+          textBuffer.push(item.index);
+          continue;
         }
-      }
-      flushTextBuffer();
-    } else {
-      const plainText = textLines.map((l) => l.text).join("\n").trim();
-      if (plainText) {
+        pushTextBlock(textBuffer);
+        textBuffer = [];
         blocks.push({
           id: createAssetId(),
-          kind: "TEXT",
-          type: "TEXT",
-          content: plainText,
-          rawText: plainText,
-          normalizedText: plainText,
+          kind: "IMAGE",
+          type: "IMAGE",
+          image: { ...item.image, blockIndex: order },
           order,
           page: pageNumber,
           sourceName: file.name,
-          source: {
-            fileName: file.name,
-            pageNumber,
-            blockIndex: order,
-          },
+          source: { fileName: file.name, pageNumber, blockIndex: order },
         });
         order += 1;
+      }
+      pushTextBlock(textBuffer);
+    } else {
+      if (textLines.length) {
+        pushTextBlock(textLines.map((_, index) => index));
       } else {
         const snapshot = await renderPageSnapshot(page);
         if (snapshot) {
