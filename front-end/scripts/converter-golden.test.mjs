@@ -303,6 +303,19 @@ TB(5,2)=“Phương án B2”
   console.log("\n========================================================");
   console.log("SUITE 7: PDF READING PASSAGES");
 
+  await itAsync("PDF imports arrow answer keys across pages with source labels and wrapped section titles", async () => {
+    const result = convertDocumentBlocks(await readPdf("scripts/fixtures/inline-keys-shared-images.pdf"));
+    const { sections } = result.normalized;
+    assert.deepStrictEqual(sections.map((section) => section.questions.length), [2, 3]);
+    assert.match(sections[0].title, /\(2 CÂU\)$/u);
+    const questions = sections.flatMap((section) => section.questions);
+    assert.deepStrictEqual(questions.map((question) => question.sourceNumber), [1, 2, 3, 4, 5]);
+    assert.deepStrictEqual(questions.map((question) => question.options.find((option) => option.isCorrect)?.label), ["B", "A", "B", "A", "A"]);
+    assert.ok(questions.every((question) => !question.content.includes("Đề gốc")));
+    assert.deepStrictEqual(questions[0].options.map((option) => option.content), ["Khối bộ nhớ", "Khối điều khiển"]);
+    assert.match(questions[2].contentSegments.find((segment) => segment.type === "CODE").rawContent, /2\. count \+= 6;/);
+  });
+
   await itAsync("PDF color follows the option, ignores colored headings, and flags conflicting keys", async () => {
     const res = convertDocumentBlocks(await readPdf("scripts/fixtures/colored-answers.pdf"));
     const questions = res.normalized.sections.flatMap((section) => section.questions);

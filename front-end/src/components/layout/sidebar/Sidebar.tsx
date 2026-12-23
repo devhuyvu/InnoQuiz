@@ -67,7 +67,7 @@ export function Sidebar() {
       {isMobileOpen && <div onClick={closeMobile} className="fixed inset-0 z-40 bg-slate-950/50 lg:hidden" aria-hidden />}
       <aside id="study-menu" ref={drawer} aria-label="Điều hướng chính"
         role={isMobileOpen ? "dialog" : undefined} aria-modal={isMobileOpen || undefined}
-        className={`fixed inset-y-0 left-0 z-50 flex-col border-r border-slate-200 bg-white dark:border-slate-800 dark:bg-[#090D1A] ${isMobileOpen ? "flex w-[86vw] max-w-80" : "hidden lg:flex"} ${compact ? "lg:w-20" : "lg:w-64"}`}
+        className={`fixed inset-y-0 left-0 z-50 flex-col border-r border-[#e9e1ef] bg-[#fffdfa] dark:border-[#3b2f4e] dark:bg-[#1d1728] ${isMobileOpen ? "flex w-[86vw] max-w-80" : "hidden lg:flex"} ${compact ? "lg:w-20" : "lg:w-64"}`}
         onKeyDown={(event) => {
           if (!isMobileOpen) return;
           if (event.key === "Escape") closeMobile();
@@ -80,7 +80,7 @@ export function Sidebar() {
             (event.shiftKey ? last : first).focus();
           }
         }}>
-        <div className="flex h-16 shrink-0 items-center justify-between border-b border-slate-200 px-5 dark:border-slate-800">
+        <div className="flex h-16 shrink-0 items-center justify-between border-b border-[#e9e1ef] px-5 dark:border-[#3b2f4e]">
           <Link to="/" onClick={closeMobile} className="flex items-center gap-3" aria-label={compact ? "InnoQuiz, trang chủ" : undefined}>
             <img width="38" height="38" src={logo} alt="" />
             {!compact && <span className="text-xl font-extrabold tracking-tight">Inno<span className="text-indigo-600 dark:text-indigo-400">Quiz</span>
@@ -110,8 +110,8 @@ export function Sidebar() {
               {group.links.map(([to, label, Icon]) => (
                 <NavLink key={to} to={to} end={to === "/"} title={label} aria-label={label} onClick={closeMobile}
                   className={({ isActive }) => `flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm transition-colors lg:min-h-10 ${compact ? "justify-center" : ""} ${isActive
-                    ? "bg-indigo-50 font-semibold text-indigo-700 dark:bg-indigo-950 dark:text-indigo-200"
-                    : "font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-slate-800"}`}>
+                    ? "bg-[#ede3f6] font-bold text-[#553575] dark:bg-[#3c2b4f] dark:text-violet-100"
+                    : "font-medium text-slate-600 hover:bg-[#f2ebf8] hover:text-slate-950 dark:text-slate-300 dark:hover:bg-[#2d223b]"}`}>
                   <Icon size={18} aria-hidden />{!compact && label}
                 </NavLink>
               ))}

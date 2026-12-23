@@ -1,8 +1,62 @@
+import { randomUUID } from "node:crypto";
 import { prisma, databaseSchema } from "../config/DB.js";
 import { quizVisibility, assertQuizDefinitionEditable } from '../domain/quiz-integrity.js';
 import { StatusCodes } from "http-status-codes";
 import ApiError from "../utils/ApiError.js";
 import { isQuizMediaKey, storageService } from "./storage/storage.service.js";
+
+async function insertQuizDefinition(tx, quizId, sections, questions) {
+  const sectionRows = [];
+  const questionRows = [];
+  const answerRows = [];
+
+  // Allocate parent IDs before inserting so each table can be written in bulk.
+  const appendQuestions = (entries, sectionId = null) => {
+    if (!Array.isArray(entries)) return;
+    for (const [index, question] of entries.entries()) {
+      const questionId = randomUUID();
+      questionRows.push({
+        id: questionId,
+        quizId,
+        sectionId,
+        content: question.content?.trim() || `Câu hỏi ${index + 1}`,
+        type: question.type || "MULTIPLE_CHOICE",
+        points: typeof question.points === "number" ? question.points : 1,
+        order: index + 1,
+      });
+
+      if (!Array.isArray(question.answers)) continue;
+      for (const [answerIndex, answer] of question.answers.entries()) {
+        answerRows.push({
+          questionId,
+          content: answer.content?.trim() || `Đáp án ${answerIndex + 1}`,
+          isCorrect: Boolean(answer.isCorrect),
+          order: answerIndex + 1,
+        });
+      }
+    }
+  };
+
+  if (sections) {
+    for (const [index, section] of sections.entries()) {
+      const sectionId = randomUUID();
+      sectionRows.push({
+        id: sectionId,
+        quizId,
+        title: section.title?.trim() || `Phần ${index + 1}`,
+        description: section.description?.trim() || null,
+        order: section.order !== undefined ? section.order : index + 1,
+      });
+      appendQuestions(section.questions, sectionId);
+    }
+  } else {
+    appendQuestions(questions);
+  }
+
+  if (sectionRows.length) await tx.quizSection.createMany({ data: sectionRows });
+  if (questionRows.length) await tx.question.createMany({ data: questionRows });
+  if (answerRows.length) await tx.answer.createMany({ data: answerRows });
+}
 
 export function createQuizService(prismaClient = prisma) {
   const prisma = prismaClient;
@@ -328,78 +382,8 @@ export function createQuizService(prismaClient = prisma) {
         },
       });
 
-      // 1. Nếu có truyền danh sách Sections có cấu trúc
-      if (Array.isArray(sections) && sections.length > 0) {
-        for (let sIdx = 0; sIdx < sections.length; sIdx++) {
-          const sec = sections[sIdx];
-          const createdSection = await tx.quizSection.create({
-            data: {
-              quizId: quiz.id,
-              title: sec.title?.trim() || `Phần ${sIdx + 1}`,
-              description: sec.description?.trim() || null,
-              order: sec.order !== undefined ? sec.order : sIdx + 1,
-            },
-          });
-
-          if (Array.isArray(sec.questions) && sec.questions.length > 0) {
-            for (let qIdx = 0; qIdx < sec.questions.length; qIdx++) {
-              const q = sec.questions[qIdx];
-              const createdQuestion = await tx.question.create({
-                data: {
-                  quizId: quiz.id,
-                  sectionId: createdSection.id,
-                  content: q.content?.trim() || `Câu hỏi ${qIdx + 1}`,
-                  type: q.type || "MULTIPLE_CHOICE",
-                  points: typeof q.points === "number" ? q.points : 1,
-                  order: qIdx + 1, // Reset numbering 1, 2, 3... trong từng Section
-                },
-              });
-
-              if (Array.isArray(q.answers) && q.answers.length > 0) {
-                for (let aIdx = 0; aIdx < q.answers.length; aIdx++) {
-                  const a = q.answers[aIdx];
-                  await tx.answer.create({
-                    data: {
-                      questionId: createdQuestion.id,
-                      content: a.content?.trim() || `Đáp án ${aIdx + 1}`,
-                      isCorrect: Boolean(a.isCorrect),
-                      order: aIdx + 1,
-                    },
-                  });
-                }
-              }
-            }
-          }
-        }
-      } else if (Array.isArray(questions) && questions.length > 0) {
-        // 2. Nếu truyền danh sách câu hỏi phẳng truyền thống
-        for (let qIndex = 0; qIndex < questions.length; qIndex++) {
-          const q = questions[qIndex];
-          const createdQuestion = await tx.question.create({
-            data: {
-              quizId: quiz.id,
-              content: q.content?.trim() || `Câu hỏi ${qIndex + 1}`,
-              type: q.type || "MULTIPLE_CHOICE",
-              points: typeof q.points === "number" ? q.points : 1,
-              order: qIndex + 1,
-            },
-          });
-
-          if (Array.isArray(q.answers) && q.answers.length > 0) {
-            for (let aIndex = 0; aIndex < q.answers.length; aIndex++) {
-              const a = q.answers[aIndex];
-              await tx.answer.create({
-                data: {
-                  questionId: createdQuestion.id,
-                  content: a.content?.trim() || `Đáp án ${aIndex + 1}`,
-                  isCorrect: Boolean(a.isCorrect),
-                  order: aIndex + 1,
-                },
-              });
-            }
-          }
-        }
-      }
+      const structuredSections = Array.isArray(sections) && sections.length > 0 ? sections : null;
+      await insertQuizDefinition(tx, quiz.id, structuredSections, questions);
 
       return await tx.quiz.findUnique({
         where: { id: quiz.id },
@@ -510,82 +494,11 @@ export function createQuizService(prismaClient = prisma) {
         }
       }
 
-      // 2. Nếu có truyền danh sách sections, đồng bộ lại sections và questions
-      if (Array.isArray(sections)) {
+      const structuredSections = Array.isArray(sections) ? sections : null;
+      if (structuredSections || Array.isArray(questions)) {
         await tx.question.deleteMany({ where: { quizId: id } });
-        await tx.quizSection.deleteMany({ where: { quizId: id } });
-
-        for (let sIdx = 0; sIdx < sections.length; sIdx++) {
-          const sec = sections[sIdx];
-          const createdSection = await tx.quizSection.create({
-            data: {
-              quizId: id,
-              title: sec.title?.trim() || `Phần ${sIdx + 1}`,
-              description: sec.description?.trim() || null,
-              order: sec.order !== undefined ? sec.order : sIdx + 1,
-            },
-          });
-
-          if (Array.isArray(sec.questions)) {
-            for (let qIdx = 0; qIdx < sec.questions.length; qIdx++) {
-              const q = sec.questions[qIdx];
-              const createdQ = await tx.question.create({
-                data: {
-                  quizId: id,
-                  sectionId: createdSection.id,
-                  content: q.content?.trim() || `Câu hỏi ${qIdx + 1}`,
-                  type: q.type || "MULTIPLE_CHOICE",
-                  points: typeof q.points === "number" ? q.points : 1,
-                  order: qIdx + 1,
-                },
-              });
-
-              if (Array.isArray(q.answers)) {
-                for (let aIdx = 0; aIdx < q.answers.length; aIdx++) {
-                  const a = q.answers[aIdx];
-                  await tx.answer.create({
-                    data: {
-                      questionId: createdQ.id,
-                      content: a.content?.trim() || `Đáp án ${aIdx + 1}`,
-                      isCorrect: Boolean(a.isCorrect),
-                      order: aIdx + 1,
-                    },
-                  });
-                }
-              }
-            }
-          }
-        }
-      } else if (Array.isArray(questions)) {
-        // Đồng bộ câu hỏi phẳng truyền thống
-        await tx.question.deleteMany({ where: { quizId: id } });
-
-        for (let qIndex = 0; qIndex < questions.length; qIndex++) {
-          const q = questions[qIndex];
-          const createdQ = await tx.question.create({
-            data: {
-              quizId: id,
-              content: q.content?.trim() || `Câu hỏi ${qIndex + 1}`,
-              type: q.type || "MULTIPLE_CHOICE",
-              points: typeof q.points === "number" ? q.points : 1,
-              order: qIndex + 1,
-            },
-          });
-
-          if (Array.isArray(q.answers)) {
-            for (let aIndex = 0; aIndex < q.answers.length; aIndex++) {
-              const a = q.answers[aIndex];
-              await tx.answer.create({
-                data: {
-                  questionId: createdQ.id,
-                  content: a.content?.trim() || `Đáp án ${aIndex + 1}`,
-                  isCorrect: Boolean(a.isCorrect),
-                  order: aIndex + 1,
-                },
-              });
-            }
-          }
-        }
+        if (structuredSections) await tx.quizSection.deleteMany({ where: { quizId: id } });
+        await insertQuizDefinition(tx, id, structuredSections, questions);
       }
 
       return await tx.quiz.findUnique({

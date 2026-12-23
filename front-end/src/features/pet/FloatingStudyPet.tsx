@@ -8,14 +8,17 @@ import {
 } from "react";
 import type { KeyboardEvent, PointerEvent } from "react";
 import { useSelector } from "react-redux";
-import { PawPrint } from "lucide-react";
+import { MessageCircle, Minus, PawPrint } from "lucide-react";
 import type { RootState } from "../../store";
 import { usePetCollection } from "./petProgress";
 import PetPortrait from "./PetPortrait";
+import PetChat from "./PetChat";
+import type { PetMood } from "./PetScene";
 import {
   clampPetPosition,
   nextPetPhrase,
   petBubblePosition,
+  PET_CHAT_EVENT,
   PET_CORRECT_EVENT,
   readFloatingPetSettings,
 } from "./floatingPet";
@@ -45,6 +48,10 @@ function FloatingCompanion({ userId }: { userId: string }) {
     petId?: string | null;
   } | null>(null);
   const [jump, setJump] = useState(0);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [mood, setMood] = useState<PetMood>("idle");
+  const [gaze, setGaze] = useState<PetPoint>();
+  const launch = useRef<HTMLButtonElement>(null);
   const drag = useRef<{
     pointerId: number;
     startX: number;
@@ -104,10 +111,25 @@ function FloatingCompanion({ userId }: { userId: string }) {
     window.addEventListener(PET_CORRECT_EVENT, correct);
     return () => window.removeEventListener(PET_CORRECT_EVENT, correct);
   }, [speak]);
+  useEffect(() => {
+    function openChat() {
+      setSettings((previous) =>
+        previous.hidden ? { ...previous, hidden: false } : previous,
+      );
+      setSpeech(null);
+      setChatOpen(true);
+      setJump((value) => value + 1);
+    }
+    window.addEventListener(PET_CHAT_EVENT, openChat);
+    return () => window.removeEventListener(PET_CHAT_EVENT, openChat);
+  }, []);
 
-  const active = data?.pets.find(
-    (pet) => pet.id === (speech?.petId ?? data.activePetId),
-  );
+  const currentPet = data?.pets.find((pet) => pet.id === data.activePetId);
+  const active =
+    (!chatOpen &&
+      speech?.petId &&
+      data?.pets.find((pet) => pet.id === speech.petId)) ||
+    currentPet;
   if (!data || !active) return null;
   const name =
     data.catalog.find((item) => item.id === active.species)?.name ?? "Pet";
@@ -125,7 +147,17 @@ function FloatingCompanion({ userId }: { userId: string }) {
   }
   function move(event: PointerEvent<HTMLButtonElement>) {
     const current = drag.current;
-    if (!current || current.pointerId !== event.pointerId) return;
+    if (!current) {
+      if (event.pointerType === "mouse") {
+        const rect = event.currentTarget.getBoundingClientRect();
+        setGaze({
+          x: (event.clientX - rect.left) / rect.width - 0.5,
+          y: (event.clientY - rect.top) / rect.height - 0.5,
+        });
+      }
+      return;
+    }
+    if (current.pointerId !== event.pointerId) return;
     const dx = event.clientX - current.startX,
       dy = event.clientY - current.startY;
     if (Math.hypot(dx, dy) > 6) current.moved = true;
@@ -168,6 +200,17 @@ function FloatingCompanion({ userId }: { userId: string }) {
       ),
     }));
   }
+  function toggleChat() {
+    if (!chatOpen) {
+      setSpeech(null);
+      setJump((value) => value + 1);
+    }
+    setChatOpen(!chatOpen);
+  }
+  function closeChat() {
+    setChatOpen(false);
+    launch.current?.focus();
+  }
   const position = settings.position;
   if (settings.hidden)
     return (
@@ -184,13 +227,21 @@ function FloatingCompanion({ userId }: { userId: string }) {
       </button>
     );
   const bubble = petBubblePosition(position, viewport());
+  const width = viewport().width;
+  const chatWidth = Math.min(360, width - 24);
+  const besidePet =
+    position.x > width / 2 ? position.x - chatWidth - 12 : position.x + 156;
+  const chatLeft =
+    width < 640
+      ? (width - chatWidth) / 2
+      : Math.max(12, Math.min(width - chatWidth - 12, besidePet));
   return (
     <aside
       aria-label={`Pet đồng hành: ${name}`}
-      className="fixed z-40 h-44 w-36 select-none"
+      className={`group fixed h-44 w-36 ${chatOpen ? "z-50" : "z-40"}`}
       style={{ left: position.x, top: position.y }}
     >
-      {speech && (
+      {speech && !chatOpen && (
         <div
           role="status"
           aria-live="polite"
@@ -205,27 +256,7 @@ function FloatingCompanion({ userId }: { userId: string }) {
           {speech.text}
         </div>
       )}
-      {/* <div className="absolute right-0 top-0 z-10 flex rounded-full bg-white/95 text-slate-600 shadow-sm dark:bg-slate-900 dark:text-slate-300">
-        <a
-          href="/pets"
-          aria-label="Mở nhà pet"
-          className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-indigo-50 dark:hover:bg-indigo-950"
-        >
-          <Home size={15} />
-        </a>
-        <button
-          type="button"
-          onClick={() => {
-            setSettings((previous) => ({ ...previous, hidden: true }));
-            setSpeech(null);
-          }}
-          aria-label="Thu gọn pet đồng hành"
-          className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-indigo-50 dark:hover:bg-indigo-950"
-        >
-          <Minus size={15} />
-        </button>
-      </div> */}
-      <div className="pointer-events-none absolute inset-x-0 top-5">
+      <div className="pointer-events-none absolute inset-x-0 top-3 select-none">
         <Suspense
           fallback={
             <PetPortrait species={active.species} className="h-36 w-36" />
@@ -237,15 +268,21 @@ function FloatingCompanion({ userId }: { userId: string }) {
             compact
             showControls={false}
             jumpSignal={jump}
+            mood={chatOpen ? mood : speech ? "talking" : "idle"}
+            gaze={gaze}
           />
         </Suspense>
       </div>
       <button
+        ref={launch}
         type="button"
-        aria-label={`Chơi với ${name}. Kéo để di chuyển hoặc dùng phím mũi tên.`}
+        aria-label={`Trò chuyện với ${name}. Kéo hoặc dùng phím mũi tên để di chuyển.`}
+        aria-haspopup="dialog"
+        aria-expanded={chatOpen}
         onPointerDown={down}
         onPointerMove={move}
         onPointerUp={up}
+        onPointerLeave={() => setGaze(undefined)}
         onPointerCancel={(event) => {
           up(event);
           suppressClick.current = true;
@@ -256,21 +293,48 @@ function FloatingCompanion({ userId }: { userId: string }) {
             suppressClick.current = false;
             return;
           }
-          speak("hello");
+          toggleChat();
         }}
-        className="absolute inset-x-0 bottom-0 top-9 cursor-grab rounded-2xl active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-indigo-500"
+        className="absolute inset-x-2 bottom-2 top-5 flex cursor-grab items-end justify-center rounded-2xl active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-indigo-500"
         style={{ touchAction: "none" }}
       >
-        <span className="sr-only">
-          Chạm để trò chuyện, kéo để di chuyển pet
+        <span
+          aria-hidden="true"
+          className="flex items-center gap-1.5 rounded-full border border-violet-200 bg-[#fffdfb] px-2.5 py-1.5 text-xs font-bold text-violet-900 shadow-md dark:border-violet-800 dark:bg-[#342448] dark:text-violet-100"
+        >
+          <MessageCircle size={13} /> Trò chuyện
         </span>
       </button>
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute bottom-0 left-1/2 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-full bg-white/90 px-2 py-1 text-[10px] text-slate-600 dark:bg-slate-900 dark:text-slate-300"
+      <button
+        type="button"
+        aria-label="Thu gọn pet đồng hành"
+        onClick={() => {
+          setSettings((previous) => ({ ...previous, hidden: true }));
+          setChatOpen(false);
+          setMood("idle");
+          setSpeech(null);
+        }}
+        className="absolute right-0 top-0 grid size-11 place-items-center rounded-full text-violet-900 focus-visible:outline-2 focus-visible:outline-violet-600 dark:text-violet-100"
       >
-        {/* <Grip size={11} /> Kéo hoặc chạm */}
-      </span>
+        <span className="grid size-6 place-items-center rounded-full border border-violet-200 bg-white/95 shadow-sm dark:border-violet-700 dark:bg-[#342448]">
+          <Minus size={14} />
+        </span>
+      </button>
+      {currentPet && (
+        <PetChat
+          key={currentPet.id}
+          open={chatOpen}
+          name={
+            data.catalog.find((item) => item.id === currentPet.species)?.name ??
+            "Pet"
+          }
+          pet={currentPet}
+          xpPerCorrect={data.xpPerCorrect}
+          left={chatLeft}
+          close={closeChat}
+          onMood={setMood}
+        />
+      )}
     </aside>
   );
 }

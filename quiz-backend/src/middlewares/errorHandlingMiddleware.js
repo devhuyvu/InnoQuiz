@@ -11,6 +11,16 @@ export const errorHandlingMiddleware = (err, req, res, next) => {
     }
   }
 
+  if (err.name === 'PrismaClientKnownRequestError' && (err.code === 'P2021' || err.code === 'P2022')) {
+    console.error('[Database schema]', err.code, err.meta?.modelName ?? 'unknown model')
+    return res.status(StatusCodes.SERVICE_UNAVAILABLE).json({
+      statusCode: StatusCodes.SERVICE_UNAVAILABLE,
+      message: 'Cơ sở dữ liệu chưa được cập nhật. Vui lòng liên hệ quản trị viên và thử lại sau.',
+      code: 'DATABASE_SCHEMA_OUTDATED',
+      errors: [],
+    })
+  }
+
   // Xử lý các lỗi từ Prisma Client (nếu có)
   if (err.name === 'PrismaClientKnownRequestError' || err.name === 'PrismaClientValidationError') {
     if (!err.statusCode) err.statusCode = StatusCodes.BAD_REQUEST

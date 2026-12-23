@@ -26,8 +26,8 @@ export default function PublishedQuizzesSection() {
   const grid = "grid gap-4 md:grid-cols-3";
   return (
     <section>
-      <div className="mb-3 flex items-center justify-between gap-3">
-        <h2 className="text-xl font-bold tracking-tight sm:text-2xl">Đề thi mới nhất</h2>
+      <div className="mb-3 flex items-center justify-between gap-3 border-b border-[#e9e1ef] pb-2 dark:border-[#3b2f4e]">
+        <h2 className="text-xl font-extrabold tracking-tight sm:text-[1.65rem]">Đề thi mới nhất</h2>
         <Link to="/quiz" className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-indigo-700 hover:underline dark:text-indigo-300">Xem tất cả <ArrowRight size={17} aria-hidden /></Link>
       </div>
       {!current ? (

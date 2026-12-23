@@ -11,19 +11,22 @@ interface Props {
   onCategory: (value: string) => void;
   onMajor: (value: string) => void;
   loading: boolean;
+  showLabels?: boolean;
 }
 
-export function QuizFilter({ categories, majors, category, major, onCategory, onMajor, loading }: Props) {
+export function QuizFilter({ categories, majors, category, major, onCategory, onMajor, loading, showLabels }: Props) {
   return <>
     <SearchableSelect
       value={category} onChange={onCategory} disabled={loading}
-      placeholder="Tất cả môn học" searchPlaceholder="Tìm môn học…"
+      label={showLabels ? "Môn học" : undefined}
+      placeholder={showLabels ? "Tất cả" : "Tất cả môn học"} searchPlaceholder="Tìm môn học…"
       options={categories.map(item => ({ value: item.id, label: item.name }))}
       icon={<LibraryBig size={17} />} containerClassName="min-w-0"
     />
     <SearchableSelect
       value={major} onChange={onMajor} disabled={loading}
-      placeholder="Tất cả ngành" searchPlaceholder="Tìm tên, mã ngành…"
+      label={showLabels ? "Ngành học" : undefined}
+      placeholder={showLabels ? "Tất cả" : "Tất cả ngành"} searchPlaceholder="Tìm tên, mã ngành…"
       options={majors.map(item => ({ value: item.id, label: item.name, subLabel: item.code }))}
       icon={<GraduationCap size={18} />} containerClassName="min-w-0"
     />

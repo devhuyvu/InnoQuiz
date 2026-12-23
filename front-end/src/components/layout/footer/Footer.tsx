@@ -4,7 +4,7 @@ import { FooterSocial } from "../footer/pages/FooterSocial";
 
 export function Footer() {
   return (
-    <footer className="bg-white dark:bg-[#090D1A] border-t border-[#E2E8F0] dark:border-slate-800 pb-[calc(4rem+env(safe-area-inset-bottom))] transition-colors lg:pb-0">
+    <footer className="bg-[#fffdfa] dark:bg-[#1d1728] border-t border-[#e9e1ef] dark:border-[#3b2f4e] pb-[calc(4rem+env(safe-area-inset-bottom))] transition-colors lg:pb-0">
       {/* Main footer */}
       <div className="mx-auto max-w-7xl px-4 py-7 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 gap-10 md:grid-cols-2 lg:grid-cols-4">

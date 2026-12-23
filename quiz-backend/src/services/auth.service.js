@@ -280,6 +280,11 @@ const resendOtp = async ({ email, req }) => {
   return res;
 };
 
+export const authAccountDetails = {
+  major: { select: { id: true, code: true, name: true } },
+  academicClass: { select: { id: true, code: true, name: true, cohort: true } },
+};
+
 const login = async ({ email, password, req }) => {
   if (!email || typeof email !== "string" || !email.trim()) {
     throw new ApiError(
@@ -301,23 +306,7 @@ const login = async ({ email, password, req }) => {
   const cleanEmail = email.trim().toLowerCase();
   const user = await prisma.user.findUnique({
     where: { email: cleanEmail },
-    include: {
-      major: {
-        select: {
-          id: true,
-          code: true,
-          name: true,
-        },
-      },
-      academicClass: {
-        select: {
-          id: true,
-          code: true,
-          name: true,
-          cohort: true,
-        },
-      },
-    },
+    include: authAccountDetails,
   });
 
   if (!user) {
@@ -360,6 +349,11 @@ const login = async ({ email, password, req }) => {
     );
   }
 
+  return issueLoginSession(user, req);
+};
+
+export async function issueLoginSession(user, req) {
+  const cleanEmail = user.email;
   // Kiểm tra tài khoản bị khóa
   if (user.status === "BLOCKED" || user.status === "INACTIVE") {
     recordSecurityEvent({
@@ -464,7 +458,7 @@ const login = async ({ email, password, req }) => {
   };
 
   return userInfo;
-};
+}
 
 const logout = async ({ refreshToken, userId, req }) => {
   if (refreshToken) {

@@ -11,6 +11,7 @@ import { useNotification } from "../../../components/Notification";
 import { getProfile } from "../../../services/api/User.api";
 import logo from "../../../assets/images/logo_quiz.png";
 import illustration from "../../../assets/images/study-desk.svg";
+import SocialLoginButtons from "./SocialLoginButtons";
 
 import { roomReturnPath } from "../../activities/roomSharing";
 
@@ -269,6 +270,8 @@ export default function LoginPage() {
                 {loading ? "Đang đăng nhập..." : "Đăng nhập"}
               </Button>
             </form>
+
+            <SocialLoginButtons returnPath={roomReturnPath(loginParams.toString())} disabled={loading} />
 
             <p className="text-center text-sm text-[#475569] dark:text-slate-400 mt-8">
               Chưa có tài khoản?{" "}

@@ -15,7 +15,7 @@ export const MobileBottomNav: React.FC = () => {
 
   return (
     <nav
-      className="lg:hidden fixed bottom-0 left-0 right-0 z-30 h-[calc(4rem+env(safe-area-inset-bottom))] pb-[env(safe-area-inset-bottom)] bg-white/95 dark:bg-[#090D1A]/95 backdrop-blur-md border-t border-[#E2E8F0] dark:border-[#1E293B] px-3 flex items-center justify-around shadow-lg select-none"
+      className="lg:hidden fixed bottom-0 left-0 right-0 z-30 h-[calc(4rem+env(safe-area-inset-bottom))] pb-[env(safe-area-inset-bottom)] bg-[#fffdfa]/95 dark:bg-[#1d1728]/95 backdrop-blur-md border-t border-[#e9e1ef] dark:border-[#3b2f4e] px-3 flex items-center justify-around shadow-lg select-none"
       aria-label="Thanh điều hướng dưới điện thoại"
     >
       {/* 1. Khám phá */}

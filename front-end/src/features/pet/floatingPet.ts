@@ -7,6 +7,7 @@ export interface PetViewport {
   height: number;
 }
 export const PET_CORRECT_EVENT = "quiz-pet-correct-answer";
+export const PET_CHAT_EVENT = "quiz-pet-open-chat";
 export interface PetCorrectAnswer {
   sessionId: string;
   questionId: string;

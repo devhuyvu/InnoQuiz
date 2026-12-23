@@ -10,20 +10,12 @@ import type { QuizListResponse, Category } from "../../../types/quiz.types";
 import { useDebounce } from "../../../hooks/useDebounce";
 import { readQuizFilters, readPageSize } from "../quizDiscovery";
 
-export const useQuizList = () => {
-  const [params, setParams] = useSearchParams();
-  const { search, categoryId: selectedCategory, majorId: selectedMajor, page } = readQuizFilters(params);
-  const user = useSelector((state: RootState) => state.auth.user);
-  const debouncedSearch = useDebounce(search, 300);
-  const limit = readPageSize(params);
-  const [revision, setRevision] = useState(0);
+export function useQuizFilterOptions() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [majors, setMajors] = useState<Major[]>([]);
   const [filterVersion, setFilterVersion] = useState(0);
   const [filtersLoading, setFiltersLoading] = useState(true);
   const [filtersError, setFiltersError] = useState(false);
-  const [resource, setResource] = useState<{ key: string; data: QuizListResponse | null; error: string | null } | null>(null);
-  const key = JSON.stringify([page, limit, debouncedSearch, selectedCategory, selectedMajor, user?.id, revision]);
   useEffect(() => {
     let active = true;
     Promise.allSettled([categoryApi.getCategories(), majorApi.getPublicMajors()]).then(([subjects, departments]) => {
@@ -35,6 +27,23 @@ export const useQuizList = () => {
     });
     return () => { active = false; };
   }, [filterVersion]);
+
+  return {
+    categories, majors, filtersLoading, filtersError,
+    retryFilters: () => { setFiltersLoading(true); setFilterVersion(value => value + 1); },
+  };
+}
+
+export const useQuizList = () => {
+  const [params, setParams] = useSearchParams();
+  const { search, categoryId: selectedCategory, majorId: selectedMajor, page } = readQuizFilters(params);
+  const user = useSelector((state: RootState) => state.auth.user);
+  const debouncedSearch = useDebounce(search, 300);
+  const limit = readPageSize(params);
+  const [revision, setRevision] = useState(0);
+  const filters = useQuizFilterOptions();
+  const [resource, setResource] = useState<{ key: string; data: QuizListResponse | null; error: string | null } | null>(null);
+  const key = JSON.stringify([page, limit, debouncedSearch, selectedCategory, selectedMajor, user?.id, revision]);
   useEffect(() => {
     let active = true;
     quizApi.getQuizzes({ page, limit, search: debouncedSearch.trim() || undefined,
@@ -62,12 +71,12 @@ export const useQuizList = () => {
     }
   }
   return {
-    quizzes: current?.data?.items || [], categories, total: current?.data?.total || 0,
+    ...filters,
+    quizzes: current?.data?.items || [], total: current?.data?.total || 0,
     page, limit, totalPages, search, selectedCategory, selectedMajor,
-    loading, majors, filtersLoading, filtersError, error: current?.error || null,
+    loading, error: current?.error || null,
     handleSearchChange: (value: string) => updateFilters({ search: value, page: "" }, true),
     handleSelectCategory: (value: string) => updateFilters({ categoryId: value, page: "" }),
-    retryFilters: () => { setFiltersLoading(true); setFilterVersion(v => v + 1); },
     handleSelectMajor: (value: string) => updateFilters({ majorId: value, page: "" }),
     handlePageSizeChange: (value: number) => updateFilters({ limit: String(value), page: "" }),
     handlePageChange,

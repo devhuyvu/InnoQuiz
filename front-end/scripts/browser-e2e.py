@@ -3,6 +3,7 @@ import json
 import os
 import re
 from uuid import uuid4
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -54,6 +55,16 @@ with sync_playwright() as playwright:
     expect(page).to_have_url(re.compile("categoryId="))
     print("PASS logo, subject search and keyboard filter")
 
+    page.goto("/")
+    home_search = page.get_by_role("search", name="Tra cứu kho đề")
+    home_search.get_by_role("combobox", name="Môn học", exact=True).click()
+    page.get_by_role("combobox", name="Tìm môn học…", exact=True).fill("tieng anh")
+    page.get_by_role("option", name="Tiếng Anh", exact=True).click()
+    home_search.get_by_role("button", name="Tìm đề", exact=True).click()
+    expect(page).to_have_url(re.compile(r"/explore\?categoryId="))
+    expect(page.get_by_role("link", name="E2E English practice", exact=True)).to_be_visible()
+    print("PASS home subject filter reaches the existing quiz catalog")
+
     for width in [320, 390, 768, 1440]:
         page.set_viewport_size({"width": width, "height": 900})
         page.goto("/")
@@ -103,6 +114,12 @@ with sync_playwright() as playwright:
     expect(page.get_by_role("button", name=re.compile("Parrot.*Đánh dấu đỏ trong PDF"))).to_have_attribute("aria-pressed", "true")
     expect(page.get_by_role("button", name=re.compile("The first choice.*Tô vàng trong PDF"))).to_have_attribute("aria-pressed", "false")
     expect(page.get_by_role("button", name=re.compile("The second choice.*Đánh dấu đỏ trong PDF"))).to_have_attribute("aria-pressed", "false")
+
+    file_input.set_input_files(fixtures / "inline-keys-shared-images.pdf")
+    expect(page.get_by_text("2 phần · 5 câu hỏi", exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name=re.compile("Khối điều khiển.*Đáp án ghi trong tài liệu"))).to_have_attribute("aria-pressed", "true")
+    expect(page.get_by_role("button", name=re.compile("Câu thứ hai.*Đáp án ghi trong tài liệu"))).to_have_attribute("aria-pressed", "true")
+    expect(page.get_by_role("img", name="Hình minh họa của câu hỏi")).to_have_count(4)
 
     file_input.set_input_files(fixtures / "reading.pdf")
     expect(page.get_by_text("1 phần · 3 câu hỏi", exact=True)).to_be_visible()
@@ -188,4 +205,42 @@ with sync_playwright() as playwright:
         print("PASS admin broadcast, mobile recipient, persistent read and account-only dismissal")
 
     assert not errors, errors
+
+    if ready.get("socialFixtures"):
+        social_context = browser.new_context(base_url=base, viewport={"width": 1280, "height": 900})
+        social = social_context.new_page()
+
+        def test_provider_callback(route):
+            query = parse_qs(urlsplit(route.request.url).query)
+            redirect = query["redirect_uri"][0]
+            assert redirect.startswith(base + "/auth/social/")
+            if urlsplit(route.request.url).hostname == "accounts.google.com":
+                assert query["client_id"] == ["quizhub-google-test.invalid"]
+                code = "google." + query["nonce"][0] + "." + query["code_challenge"][0]
+            else:
+                assert query["client_id"] == ["123456789012345"]
+                code = "facebook-test-code"
+            route.fulfill(status=302, headers={"Location": redirect + "?" + urlencode({"code": code, "state": query["state"][0]})})
+
+        social_context.route(re.compile(r"^https://(?:accounts\.google\.com/o/oauth2/v2/auth|www\.facebook\.com/v\d+\.\d+/dialog/oauth)\?"), test_provider_callback)
+        social.goto("/login")
+        social.locator("#login-email").fill(ready["studentEmail"])
+        social.locator("#login-password").fill(ready["password"])
+        social.get_by_role("button", name="Đăng nhập", exact=True).click()
+        social.wait_for_url(lambda url: "/login" not in url)
+        social.goto("/profile?tab=security")
+        for provider in ["Google", "Facebook"]:
+            social.get_by_role("button", name="Liên kết " + provider, exact=True).click()
+            social.get_by_label("Mật khẩu Quiz-Hub").fill(ready["password"])
+            social.get_by_role("button", name="Tiếp tục với " + provider).click()
+            expect(social.get_by_role("button", name="Gỡ liên kết " + provider)).to_be_visible()
+        for provider in ["Google", "Facebook"]:
+            social.locator('button[aria-label="Đăng xuất"][title="Đăng xuất"]').click()
+            social.goto("/login?redirect=%2Fpets")
+            social.get_by_role("button", name="Đăng nhập bằng " + provider).click()
+            expect(social).to_have_url(re.compile(r"/pets$"))
+            expect(social.get_by_role("heading", name="Nhà của những người bạn")).to_be_visible()
+        print("PASS Google and Facebook callback, account linkage and safe return path with test-only providers")
+        social_context.close()
+
     browser.close()

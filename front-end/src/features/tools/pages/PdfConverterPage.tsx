@@ -1485,7 +1485,11 @@ export const PdfConverterPage: React.FC = () => {
 
                                         const normalizedOption =
                                           normalizedQuestion?.options[aIdx];
-                                        const colorEvidence = normalizedOption?.evidence?.find((item) => item.type === "PDF_COLOR");
+                                        const sourceEvidence = normalizedOption?.evidence?.flatMap((item) => {
+                                          if (item.type === "ANSWER_KEY_LINE") return ["Đáp án ghi trong tài liệu"];
+                                          if (item.type === "PDF_COLOR" && item.description) return [item.description];
+                                          return [];
+                                        });
                                         return (
                                           <button
                                             type="button"
@@ -1519,9 +1523,9 @@ export const PdfConverterPage: React.FC = () => {
                                               <QuestionContentRenderer
                                                 content={ans.content}
                                               />
-                                              {colorEvidence && (
+                                              {!!sourceEvidence?.length && (
                                                 <span className="mt-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-                                                  {colorEvidence.description}
+                                                  {[...new Set(sourceEvidence)].join(" · ")}
                                                 </span>
                                               )}
                                               {normalizedOption?.media.map(

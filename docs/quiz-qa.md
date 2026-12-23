@@ -28,5 +28,6 @@
 | `front-end/scripts/fixtures/reading.pdf` | Ba câu. Hai câu đầu giữ cùng đoạn đọc dù đoạn trải qua nhiều trang. Câu thứ ba độc lập. Lưu nháp rồi mở lại phải giữ đúng đoạn đọc. |
 | `front-end/scripts/fixtures/prose.pdf` | Không có câu hỏi. Văn bản vẫn có thể chỉnh sửa và chuyển đổi lại. Không có hành động đưa kết quả rỗng sang trình tạo đề. |
 | `front-end/scripts/fixtures/colored-answers.pdf` | Nền vàng, chữ đỏ, vùng đỏ và chú thích màu đỏ xác định đáp án. Màu ở câu hỏi được bỏ qua. Câu một lựa chọn có dấu màu mâu thuẫn phải chờ người dùng kiểm tra. |
+| `front-end/scripts/fixtures/inline-keys-shared-images.pdf` | Đọc khóa dạng mũi tên cuối câu, kể cả khi sang trang. Tiêu đề phần được nối đủ, nhãn số câu của đề gốc được bỏ khỏi nội dung, dòng mã giữ số thứ tự. Một ảnh được dùng lại ở bốn câu trên ba trang vẫn gắn đúng vào từng câu. |
 | PDF chỉ có ảnh scan | Thông báo cần chuyển ảnh thành văn bản bằng OCR. Trình chuyển đổi hiện không tự chạy OCR. |
 | Hai PDF ôn tập có sẵn trong repository | Bộ kiểm thử hồi quy chạy PDF.js sản xuất và lần lượt kiểm tra kết quả 261 và 462 câu hỏi. |

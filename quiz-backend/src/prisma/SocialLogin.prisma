@@ -1,0 +1,29 @@
+enum SocialProvider {
+  GOOGLE
+  FACEBOOK
+}
+
+model SocialIdentity {
+  provider  SocialProvider
+  subject   String @db.VarChar(255)
+  userId    String
+  user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([provider, subject])
+  @@unique([userId, provider])
+}
+
+model SocialLoginAttempt {
+  stateHash   String @id @db.Char(64)
+  browserHash String @db.Char(64)
+  provider    SocialProvider
+  userId      String?
+  user        User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+  nonce       String?
+  verifier    String?
+  expiresAt   DateTime
+
+  @@index([expiresAt])
+  @@index([userId, provider])
+}

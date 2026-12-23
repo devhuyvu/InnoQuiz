@@ -44,4 +44,6 @@ model User {
   featureVotes FeatureVote[]
   passwordReset PasswordReset?
   systemNotificationReceipts SystemNotificationReceipt[]
+  socialIdentities SocialIdentity[]
+  socialLoginAttempts SocialLoginAttempt[]
 }

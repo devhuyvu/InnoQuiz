@@ -54,8 +54,36 @@ try {
   const next = nextPetPhrase("hello", first.index, () => 0);
   assert.notEqual(first.text, next.text);
   assert.ok(nextPetPhrase("correct", -1, () => 0).text.length > 0);
+  const { replyAsPet } = await server.ssrLoadModule(
+    "/src/features/pet/petConversation.ts",
+  );
+  const companion = {
+    name: "Cú tri thức",
+    pet: { level: 1, xp: 95, nextLevelXp: 100 },
+    xpPerCorrect: 3,
+  };
+  const progress = replyAsPet("Cần bao nhiêu XP để lên cấp?", companion);
+  assert.match(progress.text, /5 XP.*2 câu đúng/);
+  assert.equal(
+    replyAsPet("Mấy câu nữa?", { ...companion, previous: progress.topic })
+      .topic,
+    "progress",
+  );
+  assert.match(
+    replyAsPet("lap lich on 20 phut", companion).text,
+    /4 phút.*12 phút.*4 phút/,
+  );
+  assert.match(
+    replyAsPet("Tiếp theo?", { ...companion, previous: "plan" }).text,
+    /Làm thử ba câu/,
+  );
+  assert.equal(
+    replyAsPet("Ôn lại những câu làm sai", companion).action?.to,
+    "/my/wrong-answers",
+  );
+  assert.equal(replyAsPet("giải bài tập này", companion).action, undefined);
   console.log(
-    "Floating pet: bounds, mobile navigation clearance, stored settings and varied phrases passed.",
+    "Floating pet: bounds, saved settings, varied reactions and contextual study replies passed.",
   );
 } finally {
   await server.close();

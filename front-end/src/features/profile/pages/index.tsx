@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { useSelector, useDispatch } from "react-redux";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import DashboardLayout from "../../../layouts/Dashboard";
 import type { RootState } from "../../../store";
 import { setUser, clearUser } from "../../../store/slices/auth.slice";
@@ -15,14 +15,17 @@ import ProfileInfoTab from "./ProfileInfoTab";
 import ProfileHistoryTab from "./ProfileHistoryTab";
 import ProfileProgressTab from "./ProfileProgressTab";
 import ProfileSecurityTab from "./ProfileSecurityTab";
+import SocialConnections from "./SocialConnections";
 
 export default function ProfilePage() {
   const user = useSelector((state: RootState) => state.auth.user);
   const dispatch = useDispatch();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const { state } = useLocation();
   const { showError, showSuccess } = useNotification();
 
-  const [activeTab, setActiveTab] = useState<ProfileTabType>("info");
+  const [activeTab, setActiveTab] = useState<ProfileTabType>(() => params.get("tab") === "security" ? "security" : "info");
   const [isEditing, setIsEditing] = useState(false);
   const [loading, setLoading] = useState(false);
 
@@ -123,7 +126,10 @@ export default function ProfilePage() {
 
                 {activeTab === "stats" && <ProfileProgressTab />}
 
-                {activeTab === "security" && <ProfileSecurityTab />}
+                {activeTab === "security" && <div className="space-y-6">
+                  <SocialConnections recentlyLinked={state?.socialLinked === true} />
+                  <ProfileSecurityTab />
+                </div>}
               </div>
             </div>
           </>

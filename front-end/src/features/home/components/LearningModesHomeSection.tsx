@@ -10,17 +10,20 @@ const modes = [
 
 export default function LearningModesHomeSection() {
   return (
-    <nav aria-label="Chọn cách học" className="grid grid-cols-2 gap-3 md:grid-cols-4 sm:gap-4">
-      {modes.map(({title, hint, to, icon: Icon, tone}) => (
-        <Link key={to} to={to} className="group relative flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 transition-colors hover:border-indigo-400 dark:border-slate-800 dark:bg-gray-900 2xl:flex-row 2xl:items-center 2xl:py-5">
-          <span className={`grid size-11 shrink-0 place-items-center rounded-xl ${tone}`}><Icon size={23} aria-hidden /></span>
-          <span>
-            <strong className="block tracking-tight">{title}</strong>
-            <span className="mt-1 block text-xs leading-5 text-slate-600 dark:text-slate-300">{hint}</span>
-          </span>
-          <ArrowUpRight aria-hidden size={17} className="absolute top-4 right-4 text-slate-400 group-hover:text-indigo-500" />
-        </Link>
-      ))}
-    </nav>
+    <section aria-labelledby="home-modes-title">
+      <h2 id="home-modes-title" className="mb-3 text-lg font-extrabold tracking-tight sm:text-xl">Chọn cách học</h2>
+      <nav aria-labelledby="home-modes-title" className="grid grid-cols-2 gap-2.5 md:grid-cols-4 sm:gap-3">
+        {modes.map(({title, hint, to, icon: Icon, tone}) => (
+          <Link key={to} to={to} className="group relative flex min-w-0 flex-col gap-2.5 rounded-2xl border border-[#e6dff0] bg-white p-3.5 transition-colors hover:border-violet-400 hover:bg-[#f9f5fc] dark:border-[#3b2f4e] dark:bg-[#211a2d] dark:hover:bg-[#2c213d] xl:flex-row xl:items-center">
+            <span className={`grid size-10 shrink-0 place-items-center rounded-[0.8rem] ${tone}`}><Icon size={20} aria-hidden /></span>
+            <span className="min-w-0 xl:pr-2">
+              <strong className="block text-sm tracking-tight">{title}</strong>
+              <span className="mt-0.5 block text-xs leading-5 text-slate-600 dark:text-slate-300">{hint}</span>
+            </span>
+            <ArrowUpRight aria-hidden size={15} className="absolute top-3 right-3 text-slate-500 group-hover:text-violet-700 dark:text-slate-400 xl:hidden 2xl:block" />
+          </Link>
+        ))}
+      </nav>
+    </section>
   );
 }

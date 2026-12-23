@@ -24,7 +24,7 @@ export default function Header() {
   const { showSuccess } = useNotification();
   const title = titles[pathname];
   return (
-    <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-2 border-b border-slate-200 bg-white px-2 dark:border-slate-800 dark:bg-[#090D1A] sm:px-5">
+    <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-2 border-b border-[#e9e1ef] bg-[#fffdfa]/95 px-2 backdrop-blur-md dark:border-[#3b2f4e] dark:bg-[#1d1728]/95 sm:px-5">
       <div className="flex min-w-0 flex-1 items-center gap-2">
         <button type="button" id="open-menu" onClick={toggleMobile} aria-expanded={isMobileOpen} aria-controls="study-menu" className={iconStyle + " lg:hidden"} aria-label="Mở thanh menu">
           <Menu size={21} />
@@ -37,7 +37,7 @@ export default function Header() {
           <img src={logo} alt="" width="32" height="32" />
           <span className="hidden font-extrabold tracking-tight min-[370px]:inline">Inno<span className="text-indigo-600 dark:text-indigo-400">Quiz</span></span>
         </Link>
-        {title ? <span className="hidden border-l border-slate-200 pl-4 text-sm font-semibold dark:border-slate-700 lg:block">{title}</span> : (
+        {title ? <span className="hidden border-l border-[#e9e1ef] pl-4 text-sm font-bold dark:border-[#4a3861] lg:block">{title}</span> : (
           <form role="search" aria-label="Tìm trong kho đề" className="relative hidden min-w-0 max-w-md flex-1 items-center md:flex"
             onSubmit={event => {
               event.preventDefault();

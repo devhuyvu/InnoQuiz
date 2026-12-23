@@ -24,6 +24,16 @@ D.Hồ Chí Minh
   assert.equal(missingSpacesQuestion.correctOptionIds.length, 1);
   assert.equal(missingSpacesQuestion.options[0].isCorrect, true);
 
+  const earlyAnswerKey = convertText(`Câu 1: Thành phố nào là thủ đô của Việt Nam?
+A. Hải Phòng
+Đáp án: B
+B. Hà Nội
+C. Đà Nẵng
+D. Cần Thơ`);
+  const earlyAnswerQuestion = earlyAnswerKey.normalized.sections[0].questions[0];
+  assert.deepEqual(earlyAnswerQuestion.options.map((option) => option.label), ["A", "B", "C", "D"]);
+  assert.equal(earlyAnswerQuestion.options[1].isCorrect, true);
+
   const excessiveSpaces = convertText(`Câu 1: Văn bản có khoảng cách.
 A. V i ệ t     N a m
 B. Đà Nẵng

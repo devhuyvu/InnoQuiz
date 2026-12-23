@@ -1,5 +1,6 @@
 import { createBrowserRouter, Navigate } from "react-router-dom";
 import LoginPage from "../features/auth/pages/LoginPage";
+import SocialCallbackPage from "../features/auth/pages/SocialCallbackPage";
 import RegisterPage from "../features/auth/pages/RegisterPage";
 import VerifyEmailPage from "../features/auth/pages/VerifyEmailPage";
 import { PrivateRoute, PublicOnlyRoute, HomeRoute } from "./RouteGuards";
@@ -55,6 +56,7 @@ const loadEditQuiz = async () => {
 
 const router = createBrowserRouter([
   { path: "/forgot-password", element: <ForgotPasswordPage /> },
+  { path: "/auth/social/:provider/callback", element: <SocialCallbackPage /> },
   { path: "/terms", element: <DashboardLayout><LegalPage kind="terms" /></DashboardLayout> },
   { path: "/privacy", element: <DashboardLayout><LegalPage kind="privacy" /></DashboardLayout> },
   { path: "/roadmap", element: <DashboardLayout><FeatureRequestsPage /></DashboardLayout> },

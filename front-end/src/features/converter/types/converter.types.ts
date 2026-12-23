@@ -150,6 +150,7 @@ export type EvidenceType =
   | "DOCX_HIGHLIGHT"
   | "DOCX_BOLD"
   | "JSON_FIELD"
+  | "ANSWER_KEY_LINE"
   | "ANSWER_KEY_TABLE"
   | "USER_CONFIRMED";
 

@@ -1,6 +1,6 @@
 import { useSelector } from "react-redux";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
-import { ArrowRight, DoorOpen, FileCheck2, FileInput, LayoutGrid, RotateCcw, SearchX, Users } from "lucide-react";
+import { ArrowRight, BookOpen, DoorOpen, FileCheck2, FileInput, LayoutGrid, RotateCcw, SearchX, Users } from "lucide-react";
 import type { RootState } from "../../../store";
 import ActivityPage from "../../activities/ActivityPage";
 import DashboardLayout from "../../../layouts/Dashboard";
@@ -37,7 +37,7 @@ function Library() {
   const outOfRange = page > totalPages;
   return (
     <section aria-label="Danh sách đề thi">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-[2fr_1.2fr_1.2fr]">
+      <div className="grid grid-cols-1 gap-3 rounded-2xl border border-[#e6dff0] bg-white p-3.5 dark:border-[#3b2f4e] dark:bg-[#211a2d] sm:grid-cols-2 sm:p-4 md:grid-cols-[2fr_1.2fr_1.2fr]">
         <div className="min-w-0 sm:col-span-2 md:col-span-1">
           <QuizSearchBar value={search} onChange={handleSearchChange} placeholder="Tìm môn học, đề thi…" />
         </div>
@@ -45,8 +45,8 @@ function Library() {
           onCategory={handleSelectCategory} onMajor={handleSelectMajor} loading={filtersLoading} />
       </div>
       {filtersError && <div role="alert" className="mt-3 text-sm">Chưa tải đủ bộ lọc. <button type="button" className="cursor-pointer font-bold underline" onClick={retryFilters}>Thử lại</button></div>}
-      <div className="my-3 flex min-h-11 items-center justify-between gap-2">
-        <h2 aria-live="polite" className="text-lg font-semibold tracking-tight">
+      <div className="my-3 flex min-h-11 items-center justify-between gap-2 border-b border-[#e9e1ef] dark:border-[#3b2f4e]">
+        <h2 aria-live="polite" className="text-lg font-extrabold tracking-tight sm:text-xl">
           {loading ? "Đang tìm đề…" : error ? "Danh sách đề thi" : filtering ? `${total} kết quả` : `Tất cả đề thi (${total})`}
         </h2>
         {filtering && <button type="button" className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm font-semibold text-indigo-700 dark:text-indigo-300" onClick={handleResetFilter}>
@@ -86,19 +86,20 @@ export function QuizListPage() {
   const [title, hint] = headings[pathname] ?? headings["/quiz"];
   return (
     <DashboardLayout>
-      <div className="base-container space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-indigo-50 px-5 py-6 dark:bg-indigo-950 sm:px-7">
+      <div className="base-container space-y-5 pb-8 sm:space-y-6">
+        <div className="relative isolate flex flex-wrap items-center justify-between gap-5 overflow-hidden rounded-[1.6rem] border border-[#3a2850] bg-[#281a39] px-5 py-6 text-[#fff9f3] sm:px-8 sm:py-8">
+          <BookOpen aria-hidden className="pointer-events-none absolute -top-9 right-2 -z-10 size-48 rotate-[-17deg] text-[#c5a4e8]/15 stroke-[0.6] sm:right-20" />
           <div>
-            {active.id === "overview" || !user ? <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{title}</h1> :
-              <p className="text-2xl font-bold tracking-tight">{title}</p>}
-            <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-300">{hint}</p>
+            {active.id === "overview" || !user ? <h1 className="text-[1.75rem] leading-tight font-extrabold tracking-tight sm:text-[2.35rem]">{title}</h1> :
+              <p className="text-[1.75rem] leading-tight font-extrabold tracking-tight sm:text-[2.35rem]">{title}</p>}
+            <p className="mt-2 max-w-lg text-sm leading-6 text-[#e1d5ea]">{hint}</p>
           </div>
-          <Link to="/converter" className="btn-outline min-h-11"><FileInput size={17} aria-hidden />Nhập PDF, Word<ArrowRight size={16} aria-hidden /></Link>
+          <Link to="/converter" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#8a729e] px-3.5 text-sm font-bold text-[#fff9f3] hover:bg-white/10"><FileInput size={17} aria-hidden />Nhập PDF, Word<ArrowRight size={16} aria-hidden /></Link>
         </div>
-        <nav aria-label="Nội dung học tập" className="grid grid-cols-2 gap-1 border-b border-slate-200 sm:flex sm:gap-4 dark:border-slate-800">
+        <nav aria-label="Nội dung học tập" className="grid grid-cols-2 gap-1 rounded-2xl border border-[#e6dff0] bg-[#f4eff8] p-1.5 sm:flex sm:flex-wrap sm:gap-2 dark:border-[#3b2f4e] dark:bg-[#1d1728]">
           {tabs.map(({ id, label, icon: Icon }) => (
             <button key={id} type="button" aria-pressed={active.id === id}
-              className="flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-t-lg border-b-2 border-transparent px-1 text-sm font-medium text-slate-600 hover:bg-slate-100 aria-pressed:border-indigo-600 aria-pressed:font-semibold aria-pressed:text-indigo-700 dark:text-slate-300 dark:hover:bg-slate-800 dark:aria-pressed:border-indigo-400 dark:aria-pressed:text-indigo-300 sm:px-3"
+              className="flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border border-transparent px-2 text-sm font-semibold text-slate-700 hover:bg-white/80 aria-pressed:border-[#e3d5ef] aria-pressed:bg-white aria-pressed:font-extrabold aria-pressed:text-violet-800 dark:text-slate-200 dark:hover:bg-[#2e233c] dark:aria-pressed:border-[#4a3861] dark:aria-pressed:bg-[#30233e] dark:aria-pressed:text-violet-200 sm:px-4"
               onClick={() => {
                 const next = new URLSearchParams(params);
                 if (id === "overview") next.delete("tab");

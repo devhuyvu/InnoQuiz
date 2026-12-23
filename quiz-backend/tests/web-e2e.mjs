@@ -5,6 +5,7 @@ import { writeFile } from "node:fs/promises";
 import pg from "pg";
 import bcrypt from "bcrypt";
 import "dotenv/config";
+import { configureSocialTest, verifySocialHttp } from "./social-login-fixtures.mjs";
 
 // Real HTTP routes and PostgreSQL, isolated from all configured application data.
 const schema = `web_test_${randomUUID().replaceAll("-", "")}`;
@@ -17,6 +18,8 @@ const admin = new pg.Client({ connectionString: process.env.DATABASE_URL });
 await admin.connect();
 let db, server;
 const checks = [];
+const useSocialFixtures = process.argv.includes("--social");
+const restoreFetch = configureSocialTest(useSocialFixtures, process.env.E2E_WEB_URL || "http://127.0.0.1:5189");
 try {
   await admin.query(`CREATE SCHEMA "${schema}"`);
   const sql = execFileSync(
@@ -121,6 +124,15 @@ try {
       body: { email: users[role].email, password },
     });
     tokens[role] = result.userInfo.accessToken;
+  }
+  if (useSocialFixtures) {
+    await check("Google and Facebook require account linkage, consume the attempt once and reuse account sessions", () =>
+      verifySocialHttp({ request, password, student: users.STUDENT, db, tokens }));
+  } else {
+    await check("social login stays disabled without provider configuration", async () => {
+      assert.deepEqual((await request("/auth/social/providers")).providers, []);
+      await request("/auth/social/google/start", { method: "POST", status: 404 });
+    });
   }
   await check("room dropdowns include managed quizzes and existing academic classes", async () => {
     const major = await db.major.create({data:{code:"E2E-CS",name:"Computer Science"}});
@@ -485,6 +497,53 @@ try {
     assert.equal(after.title, before.title);
     assert.equal(after.updatedAt.toISOString(), before.updatedAt.toISOString());
   });
+  await check("large imported quiz stays complete through draft creation, edits and publication", async () => {
+    const sections = [45, 112, 68].map((count, section) => ({
+      title: `Phần ${section + 1}`,
+      questions: Array.from({ length: count }, (_, question) => ({
+        content: `Câu hỏi ${section + 1}.${question + 1}`,
+        answers: Array.from({ length: 4 }, (_, answer) => ({
+          content: `Lựa chọn ${answer + 1}`,
+          isCorrect: answer === question % 4,
+        })),
+      })),
+    }));
+    const draft = await request("/quizzes", {
+      role: "TEACHER", method: "POST", status: 201,
+      body: { title: "Đề nhập 225 câu", categoryId: category.id, sections },
+    });
+    assert.equal(draft.status, "DRAFT");
+    assert.deepEqual(draft.sections.map(({ questions }) => questions.length), [45, 112, 68]);
+
+    sections[1].questions[0].answers[0].content = "Lựa chọn đã sửa";
+    const edited = await request(`/quizzes/${draft.id}`, {
+      role: "TEACHER", method: "PUT", body: { sections },
+    });
+    assert.deepEqual(edited.sections.map(({ order }) => order), [1, 2, 3]);
+    assert.deepEqual(edited.sections.map(({ questions }) => questions.length), [45, 112, 68]);
+    for (const [sectionIndex, section] of edited.sections.entries()) {
+      for (const [questionIndex, question] of section.questions.entries()) {
+        assert.equal(question.order, questionIndex + 1);
+        assert.equal(question.sectionId, section.id);
+        assert.equal(question.content, sections[sectionIndex].questions[questionIndex].content);
+        assert.deepEqual(question.answers.map(({ content, isCorrect, order }) => ({ content, isCorrect, order })),
+          sections[sectionIndex].questions[questionIndex].answers.map((answer, index) => ({ ...answer, order: index + 1 })));
+      }
+    }
+
+    await request(`/quizzes/${draft.id}`, {
+      role: "TEACHER", method: "PUT", status: 400,
+      body: { title: "Bản cập nhật lỗi", sections: [{ ...sections[0], order: 1 }, { ...sections[1], order: 1 }] },
+    });
+    const restored = await request(`/quizzes/${draft.id}`, { role: "TEACHER" });
+    assert.equal(restored.title, draft.title);
+    assert.deepEqual(restored.sections.map(({ id, questions }) => [id, questions.length]),
+      edited.sections.map(({ id, questions }) => [id, questions.length]));
+
+    const published = await request(`/quizzes/${draft.id}/publish`, { role: "TEACHER", method: "PATCH" });
+    assert.equal(published.status, "PUBLISHED");
+    assert.equal(published._count.questions, 225);
+  });
   await check(
     "recovery email, single-use code, revoked old session",
     async () => {
@@ -528,6 +587,7 @@ try {
         adminEmail: users.ADMIN.email,
         teacherEmail: users.TEACHER.email,
         teacherPassword: "NewQuizTest2026!",
+        socialFixtures: useSocialFixtures,
       }),
     );
     console.log(`READY for browser verification on isolated HTTP server ${port}`);
@@ -539,6 +599,7 @@ try {
     });
   }
 } finally {
+  restoreFetch();
   if (server) await new Promise((resolve) => server.close(resolve));
   if (db) await db.$disconnect();
   await admin.query("SET search_path TO public");

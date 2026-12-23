@@ -9,7 +9,7 @@ const DashboardLayoutContent: React.FC<{ children: React.ReactNode }> = ({ child
   const { isCollapsed, isMobileOpen } = useSidebar();
 
   return (
-    <div className="min-h-screen flex bg-slate-50 dark:bg-[#090D1A] text-slate-900 dark:text-slate-100 antialiased transition-colors duration-200 overflow-x-clip">
+    <div className="min-h-screen flex bg-[#faf8f6] dark:bg-[#15111d] text-[#241b30] dark:text-slate-100 antialiased transition-colors duration-200 overflow-x-clip">
       <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-40 focus:rounded-lg focus:bg-indigo-700 focus:p-3 focus:text-white">Đến nội dung chính</a>
       {/* 1. Sidebar bên trái (Desktop hiển thị cố định, Mobile là ngăn kéo vuốt trượt) */}
       <Sidebar />

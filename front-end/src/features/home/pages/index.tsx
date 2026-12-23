@@ -12,7 +12,7 @@ export default function HomePage() {
   const signedIn = useSelector((state: RootState) => Boolean(state.auth.user));
   return (
     <DashboardLayout>
-      <div className="base-container space-y-6 sm:space-y-8">
+      <div className="base-container space-y-7 pb-8 sm:space-y-9">
         <StudyBanner />
         <LearningModesHomeSection />
         <PublishedQuizzesSection />

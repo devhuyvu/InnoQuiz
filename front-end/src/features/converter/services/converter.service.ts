@@ -92,8 +92,9 @@ const QUESTION_META_REGEX = /^\s*câu\s*(\d+)?\s*[:\s]*[([]?\s*(một|nhiều)\s
 const EDU_H_REGEX = /^\s*(?:câu\s*(\d+)\s*[:\s]*)?H([A-Z])\s*\(?\s*(\d+)\s*\)?\s*[:=“"']?\s*(.*)$/i;
 const EDU_T_REGEX = /^\s*(\*)?\s*T([A-Z])\s*\(?\s*(?:[A-Z],)?\s*(\d+)\s*[,.\s]+\s*(\d+)\s*\)?\s*[:=“"']?\s*(.*)$/i;
 const QUESTION_START_REGEX = /^(?:câu\s*(?:hỏi\s*)?|question\s*|q\s*\.?\s*|bài\s*)0*(\d+)\s*[:.)-]?\s*(.*)$/i;
+const ORIGINAL_QUESTION_LABEL = /^\(\s*đề\s+gốc\s+câu\s+\d+\s*\)\s*:?\s*/iu;
 const NUMERIC_START_REGEX = /^(0*\d+)\s*([.):])\s+(.+)$/;
-const ANSWER_KEY_REGEX = /^(?:đáp\s*án(?:\s*đúng)?|answer(?:\s*key)?|correct\s*answer|key|chọn)\s*[:.-]?\s*([A-Ha-h]|\d+)\b/i;
+const ANSWER_KEY_REGEX = /^(?:(?<arrow>[➔➜➡→⇒➤]|=>|->)\uFE0F?\s*)?(?:đáp\s*án(?:\s*đúng)?|answer(?:\s*key)?|correct\s*answer|key|chọn)\s*[:.：-]?\s*(?<label>[A-Ha-h]|\d+)\b/iu;
 const INLINE_OPTION_REGEX = /(?:^|[\t ]{2,}|\s+)(?:(\\\*|\*|★|✔)\s*)?(?:\[([A-Ha-h])\]|\(([A-Ha-h])\)|([A-Ha-h])[.):-])(?:\s*(\\\*|\*|★|✔))?\s+(?=\S)/gi;
 
 function createMedia(block: ImageDocumentBlock, order: number): NormalizedMedia {
@@ -329,6 +330,12 @@ function partitionDocumentCandidates(
       const pdfAnswerMarks = colorMarks.get(lineIndex);
       const sanitized = rawLine.trim();
       if (!sanitized) continue;
+      if (!currentCandidate && /\(\s*\d+$/.test(currentSectionTitle) && /^(?:câu(?:\s+hỏi)?|questions?)\s*\)$/iu.test(sanitized)) {
+        const section = ensureSection(currentSectionTitle);
+        section.title = `${currentSectionTitle} ${sanitized}`;
+        currentSectionTitle = section.title;
+        continue;
+      }
 
       // Preamble box (Hộp lưu ý)
       if (/^hộp\s*lưu\s*ý/i.test(sanitized)) {
@@ -420,6 +427,7 @@ function partitionDocumentCandidates(
       if (qStartMatch) {
         flushCandidate();
         const sourceNum = Number(qStartMatch[1]);
+        const stem = qStartMatch[2].replace(ORIGINAL_QUESTION_LABEL, "");
         currentCandidate = {
           tempId: `cand-${currentSectionOrder}-${sections.length + 1}`,
           sourceNumber: sourceNum,
@@ -428,8 +436,8 @@ function partitionDocumentCandidates(
           sectionOrder: currentSectionOrder,
           lines: [
             {
-              rawText: qStartMatch[2],
-              sanitized: qStartMatch[2],
+              rawText: stem,
+              sanitized: stem,
               source: { page: block.page, blockIndex: block.order },
               blockId: block.id,
               page: block.page,
@@ -579,6 +587,11 @@ function parseQuestionCandidate(
     const lObj = lines[lineIdx];
     if (lObj.numberedCode) continue;
     const text = lObj.sanitized;
+    const answerKey = text.match(ANSWER_KEY_REGEX)?.groups;
+    if (answerKey) {
+      if (answerKey.arrow && sourceOptionMarkers.length) break;
+      continue;
+    }
 
     // a. EduQuiz option: *TA(1,1)=“A”
     const eduTMatch = text.match(EDU_T_REGEX);
@@ -698,7 +711,7 @@ function parseQuestionCandidate(
   let finalContent: string;
   const contentSegments: ContentSegment[] = [];
   let normalizedOptions: NormalizedOption[] = [];
-  const explicitAnswerKeys: string[] = [];
+  const explicitAnswerKeys: { label: string; blockId?: string }[] = [];
 
   // ============================================================================
   // PARSE THEO CHẾ ĐỘ LABELED
@@ -788,6 +801,7 @@ function parseQuestionCandidate(
     }
     const parsedOptions: MutableOptAcc[] = [];
     let currentOpt: MutableOptAcc | null = null;
+    let reachedArrowAnswerKey = false;
 
     for (let i = firstOptionLineIndex; i < lines.length; i++) {
       const lObj = lines[i];
@@ -795,15 +809,17 @@ function parseQuestionCandidate(
       const raw = lObj.rawText;
 
       // 1. Explicit Answer Key
-      const keyMatch = line.match(ANSWER_KEY_REGEX);
+      const keyMatch = line.match(ANSWER_KEY_REGEX)?.groups;
       if (keyMatch) {
         if (currentOpt) {
           parsedOptions.push(currentOpt);
           currentOpt = null;
         }
-        explicitAnswerKeys.push(keyMatch[1]);
+        explicitAnswerKeys.push({ label: keyMatch.label.toUpperCase(), blockId: lObj.blockId });
+        reachedArrowAnswerKey ||= Boolean(keyMatch.arrow);
         continue;
       }
+      if (reachedArrowAnswerKey) continue;
 
       // 2. EduQuiz Option
       const eduT = line.match(EDU_T_REGEX);
@@ -1037,10 +1053,14 @@ function parseQuestionCandidate(
   // ============================================================================
   if (explicitAnswerKeys.length > 0) {
     for (const key of explicitAnswerKeys) {
-      const trimmed = key.trim().toUpperCase();
-      const target = normalizedOptions.find((o) => o.label === trimmed);
+      const target = normalizedOptions.find((o) => o.label === key.label);
       if (target) {
         target.isCorrect = true;
+        target.evidence = [...(target.evidence ?? []), {
+          type: "ANSWER_KEY_LINE",
+          sourceBlockId: key.blockId || `q-${secOrder}-${qOrder}`,
+          confidence: 1,
+        }];
       }
     }
   }
@@ -1088,9 +1108,14 @@ function parseQuestionCandidate(
 
     // Kiểm tra mảnh câu ngắn bất thường
     // Cho phép các đáp án ngắn hợp lệ: số, phần trăm, phương trình, nhãn đường đi, đáp án đơn ký tự
+    const hasWrittenKey = normalizedOptions.some((option) => option.evidence?.some((item) => item.type === "ANSWER_KEY_LINE"));
+    const usesCodeIdentifiers = hasWrittenKey &&
+      contentSegments.some((segment) => segment.type === "CODE") &&
+      normalizedOptions.every((option) => /^[a-zA-Z_$][\w$]*$/.test(option.content.trim()));
     const hasSuspiciousShort = normalizedOptions.some((o) => {
       const text = o.content.trim();
       if (text.length >= 20) return false;
+      if (usesCodeIdentifiers || (hasWrittenKey && /^[A-Z]{2,}$/.test(text))) return false;
       if (text.length === 2 && ALL_VIET_SYLLABLES.has(text.toLowerCase())) return false;
       // Đáp án số, phần trăm, phương trình ngắn là hợp lệ
       if (/^(đúng|sai|true|false|yes|no)$/i.test(text)) return false;

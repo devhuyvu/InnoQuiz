@@ -1,33 +1,95 @@
-import { ArrowRight, GraduationCap, Search } from "lucide-react";
-import { useNavigate } from "react-router-dom";
-import illustration from "../../../assets/images/study-desk.svg";
+import { useState } from "react";
+import { ArrowDown, ArrowRight, Search, Timer } from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
+import illustration from "../../../assets/images/inno-study-owl.webp";
+import { QuizFilter } from "../../quizzes/components/QuizFilter";
+import { useQuizFilterOptions } from "../../quizzes/hooks/useQuizList";
 
 export default function StudyBanner() {
   const navigate = useNavigate();
+  const [category, setCategory] = useState("");
+  const [major, setMajor] = useState("");
+  const { categories, majors, filtersLoading, filtersError, retryFilters } = useQuizFilterOptions();
+
   return (
-    <section className="relative isolate overflow-hidden rounded-3xl bg-linear-to-br from-[#3530a4] via-[#4842d4] to-[#645aea] px-5 py-7 text-white sm:px-9 sm:py-9 xl:px-11 xl:py-10">
-      <img src={illustration} alt="" width="460" height="260"
-        className="pointer-events-none absolute -right-4 top-0 -z-10 w-32 sm:right-0 sm:top-1/2 sm:w-[40%] sm:-translate-y-1/2 xl:right-5 xl:w-[42%]" />
-      <div className="sm:w-[62%]">
-        <p className="mb-4 flex items-center gap-2 text-xs font-semibold tracking-widest text-indigo-100">
-          <GraduationCap size={19} aria-hidden /> INNO QUIZ · HUBT
-        </p>
-        <h1 className="text-balance text-[1.75rem] leading-tight font-extrabold tracking-tight sm:text-3xl md:text-4xl xl:text-[2.5rem]">Hôm nay bạn ôn gì?</h1>
-        <p className="mt-2 text-sm leading-relaxed text-indigo-50 sm:text-base">Tìm đề theo môn học và luyện tập theo cách của bạn.</p>
-        <form role="search" aria-label="Tra cứu kho đề" className="mt-6 flex min-h-14 max-w-xl items-center gap-2 rounded-2xl bg-white p-1.5 pl-4 text-slate-950 shadow-sm focus-within:ring-4 focus-within:ring-indigo-300"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const term = String(new FormData(event.currentTarget).get("search") ?? "").trim();
-            navigate(term ? "/explore?" + new URLSearchParams({ search: term }) : "/explore");
-          }}>
-          <Search className="shrink-0 text-slate-500" size={19} aria-hidden />
-          <input name="search" aria-label="Tên môn học hoặc đề thi" placeholder="Tìm môn học, đề thi…" type="search"
-            className="min-w-0 flex-1 text-sm outline-none placeholder:text-slate-500 sm:text-base" />
-          <button type="submit" aria-label="Tìm đề" className="flex h-11 min-w-11 cursor-pointer items-center justify-center gap-2 rounded-xl bg-indigo-600 px-3 text-sm font-semibold text-white hover:bg-indigo-700 sm:px-5">
-            <span className="hidden sm:inline">Tìm đề</span><ArrowRight size={18} aria-hidden />
-          </button>
-        </form>
+    <section aria-labelledby="home-study-title" className="space-y-4 sm:space-y-5">
+      <div className="relative isolate grid overflow-hidden rounded-[1.6rem] border border-[#3a2850] bg-[#281a39] text-[#fff9f3] sm:grid-cols-[1.03fr_0.97fr] sm:rounded-[2rem]">
+        <div className="relative z-10 flex min-w-0 flex-col items-start justify-center px-5 pt-7 pb-3 sm:px-8 sm:py-9 xl:px-11 xl:py-11">
+          <p className="mb-2.5 text-sm font-semibold text-[#bde7d6]">Dành cho sinh viên HUBT</p>
+          <h1 id="home-study-title" className="max-w-[13ch] text-balance text-[2.1rem] leading-[1.06] font-extrabold tracking-[-0.045em] text-[#fff9f3] md:text-[2.75rem] xl:text-[3.55rem]">
+            Hôm nay bạn ôn gì?
+          </h1>
+          <p className="mt-3 max-w-md text-sm leading-relaxed text-[#e1d5ea] sm:mt-4 sm:text-base">
+            Tìm đề theo học phần, luyện từng câu hoặc làm bài thi thử có bấm giờ.
+          </p>
+          <div className="mt-5 flex flex-wrap gap-2 sm:mt-7">
+            <a href="#tra-cuu-de" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#bcebd6] px-3.5 text-sm font-extrabold text-[#182b26] hover:bg-[#d1f7e6] focus-visible:outline-[#bcebd6] sm:px-4">
+              Tìm đề để ôn <ArrowDown size={16} aria-hidden />
+            </a>
+            <Link to="/mock-exam" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#8a729e] px-3.5 text-sm font-bold text-[#fff9f3] hover:bg-white/10 focus-visible:outline-[#bcebd6] sm:px-4">
+              <Timer size={16} aria-hidden /> Thi thử
+            </Link>
+          </div>
+        </div>
+        <div className="relative min-h-[10.5rem] overflow-hidden after:pointer-events-none after:absolute after:inset-0 after:bg-[linear-gradient(180deg,#281a39_0%,transparent_26%)] sm:min-h-[19rem] sm:after:bg-[linear-gradient(90deg,#281a39_0%,transparent_24%)]">
+          <img
+            src={illustration}
+            alt=""
+            fetchPriority="high"
+            className="absolute inset-0 size-full object-cover object-[center_48%]"
+          />
+        </div>
       </div>
+
+      <form
+        id="tra-cuu-de"
+        role="search"
+        aria-label="Tra cứu kho đề"
+        className="rounded-[1.3rem] border border-[#e6dff0] bg-white p-4 shadow-[0_12px_30px_-26px_#45306b65] dark:border-[#3b2f4e] dark:bg-[#211a2d] sm:px-5 sm:py-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const term = String(new FormData(event.currentTarget).get("search") ?? "").trim();
+          const params = new URLSearchParams();
+          if (term) params.set("search", term);
+          if (category) params.set("categoryId", category);
+          if (major) params.set("majorId", major);
+          navigate(params.size ? "/explore?" + params : "/explore");
+        }}
+      >
+        <div className="grid grid-cols-2 items-end gap-3 xl:grid-cols-[minmax(10rem,1.5fr)_minmax(8rem,1fr)_minmax(8rem,1fr)_auto]">
+          <label className="col-span-2 grid min-w-0 gap-1.5 text-sm font-semibold text-slate-700 dark:text-slate-200 xl:col-span-1">
+            <span>Tên môn hoặc đề thi</span>
+            <span className="flex min-h-11 items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3 text-slate-900 focus-within:border-violet-500 focus-within:ring-2 focus-within:ring-violet-500/20 dark:border-slate-700 dark:bg-slate-900 dark:text-white">
+              <Search size={17} className="shrink-0 text-slate-500 dark:text-slate-400" aria-hidden />
+              <input
+                name="search"
+                type="search"
+                aria-label="Tên môn học hoặc đề thi"
+                placeholder="Ví dụ: Tiếng Anh"
+                className="min-w-0 flex-1 bg-transparent py-2 text-base font-normal outline-none placeholder:text-slate-500 dark:placeholder:text-slate-400 sm:text-sm"
+              />
+            </span>
+          </label>
+          <QuizFilter
+            categories={categories}
+            majors={majors}
+            category={category}
+            major={major}
+            onCategory={setCategory}
+            onMajor={setMajor}
+            loading={filtersLoading}
+            showLabels
+          />
+          <button type="submit" className="col-span-2 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#543695] px-4 text-sm font-bold text-white hover:bg-[#442a80] focus-visible:outline-violet-600 xl:col-span-1">
+            Tìm đề <ArrowRight size={16} aria-hidden />
+          </button>
+        </div>
+        {filtersError && (
+          <p role="alert" className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+            Chưa tải đủ bộ lọc. <button type="button" className="font-bold underline" onClick={retryFilters}>Thử tải lại</button>
+          </p>
+        )}
+      </form>
     </section>
   );
 }

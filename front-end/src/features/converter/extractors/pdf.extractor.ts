@@ -16,18 +16,15 @@ interface RawPdfImageItem {
   bitmap?: ImageBitmap;
 }
 
+interface PdfObjectCache {
+  has(id: string): boolean;
+  get(id: string): unknown;
+  get(id: string, callback: (data: unknown) => void): void;
+}
+
 interface PdfPageWithObjs extends Omit<PDFPageProxy, "commonObjs" | "objs"> {
-  objs?: {
-    has?: (id: string) => boolean;
-    get?: {
-      (id: string): unknown;
-      (id: string, callback: (data: unknown) => void): void;
-    };
-  };
-  commonObjs?: {
-    has?: (id: string) => boolean;
-    get?: (id: string) => unknown;
-  };
+  objs?: PdfObjectCache;
+  commonObjs?: PdfObjectCache;
 }
 
 function createAssetId(): string {
@@ -175,47 +172,23 @@ async function convertPdfImg(imgData: unknown): Promise<{ url?: string; dataUrl?
 function getPdfImageObject(pageProxy: PDFPageProxy, objId: string): Promise<unknown> {
   if (!objId) return Promise.resolve(null);
   const page = pageProxy as PdfPageWithObjs;
-
-  if (page.objs?.has?.(objId)) return Promise.resolve(page.objs.get?.(objId));
-  if (objId.startsWith("g_") && page.commonObjs?.has?.(objId)) {
-    return Promise.resolve(page.commonObjs.get?.(objId));
-  }
-
-  if (page.objs?.get) {
-    return new Promise((resolve) => {
-      let resolved = false;
-      const timer = setTimeout(() => {
-        if (!resolved) {
-          resolved = true;
-          resolve(null);
-        }
-      }, 100);
-
-      try {
-        if (page.objs?.get) {
-          page.objs.get(objId, (data: unknown) => {
-            if (!resolved) {
-              resolved = true;
-              clearTimeout(timer);
-              resolve(data);
-            }
-          });
-        } else {
-          resolved = true;
-          clearTimeout(timer);
-          resolve(null);
-        }
-      } catch {
-        if (!resolved) {
-          resolved = true;
-          clearTimeout(timer);
-          resolve(null);
-        }
-      }
-    });
-  }
-
-  return Promise.resolve(null);
+  // PDF.js resolves shared image IDs in commonObjs, including when decoding finishes later.
+  const cache = objId.startsWith("g_") ? page.commonObjs : page.objs;
+  if (!cache) return Promise.resolve(null);
+  if (cache.has(objId)) return Promise.resolve(cache.get(objId));
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), 100);
+    try {
+      cache.get(objId, (data) => {
+        clearTimeout(timer);
+        resolve(data);
+      });
+    } catch (error) {
+      clearTimeout(timer);
+      console.warn("Không thể đọc đối tượng ảnh PDF", objId, error);
+      resolve(null);
+    }
+  });
 }
 
 /** Extract PDF text and embedded images interleaved in reading order. */
@@ -267,7 +240,18 @@ async function extractPages(
     const rawImages: { objId: string; topY: number; inlineData?: unknown }[] = [];
     const stack: number[][] = [];
     let ctm = [1, 0, 0, 1, 0, 0];
-    const seenObjIds = new Set<string>();
+    const seenPlacements = new Set<string>();
+
+    const registerImage = (objId: string, matrix: number[], inlineData?: unknown) => {
+      const [a, b, c, d, , y] = matrix;
+      if (Math.hypot(a, b) < 20 || Math.hypot(c, d) < 20) return;
+      // One PDF image object can be painted below several different questions.
+      const placement = `${objId}:${matrix.join(",")}`;
+      if (seenPlacements.has(placement)) return;
+      seenPlacements.add(placement);
+      const topY = Math.max(0, viewport.height - Math.max(y, y + b, y + d, y + b + d));
+      rawImages.push({ objId, topY, inlineData });
+    };
 
     for (let i = 0; i < ops.fnArray.length; i++) {
       const fn = ops.fnArray[i];
@@ -280,33 +264,30 @@ async function extractPages(
       } else if (fn === pdfjsLib.OPS.transform) {
         ctm = multiplyMatrix(ctm, args);
       } else if (fn === pdfjsLib.OPS.paintImageXObject) {
-        const objId = String(args[0]);
-        const widthPt = Math.hypot(ctm[0], ctm[1]);
-        const heightPt = Math.hypot(ctm[2], ctm[3]);
-        if (widthPt >= 20 && heightPt >= 20 && !seenObjIds.has(objId)) {
-          seenObjIds.add(objId);
-          const topY = Math.max(0, viewport.height - (ctm[5] + Math.abs(ctm[3])));
-          rawImages.push({ objId, topY });
+        registerImage(String(args[0]), ctm);
+      } else if (fn === pdfjsLib.OPS.paintImageXObjectRepeat) {
+        const [objId, scaleX, scaleY, positions] = args;
+        for (let j = 0; j + 1 < positions.length; j += 2) {
+          registerImage(String(objId), multiplyMatrix(ctm, [scaleX, 0, 0, scaleY, positions[j], positions[j + 1]]));
         }
       } else if (fn === pdfjsLib.OPS.paintInlineImageXObject) {
-        const inlineData = args[0];
-        const widthPt = Math.hypot(ctm[0], ctm[1]);
-        const heightPt = Math.hypot(ctm[2], ctm[3]);
-        if (widthPt >= 20 && heightPt >= 20) {
-          const topY = Math.max(0, viewport.height - (ctm[5] + Math.abs(ctm[3])));
-          rawImages.push({ objId: `inline_${i}`, topY, inlineData });
-        }
+        registerImage(`inline_${i}`, ctm, args[0]);
       }
     }
 
     // 2. Trích xuất dữ liệu ảnh song song
+    const decodedImages = new Map<string, ReturnType<typeof convertPdfImg>>();
     const imagePromises = rawImages.map(async (rawImg) => {
       try {
         options?.signal?.throwIfAborted?.();
-        const imgObj = rawImg.inlineData || (await getPdfImageObject(page, rawImg.objId));
-        if (!imgObj) return null;
-
-        const converted = await convertPdfImg(imgObj);
+        let decode = decodedImages.get(rawImg.objId);
+        if (!decode) {
+          decode = rawImg.inlineData
+            ? convertPdfImg(rawImg.inlineData)
+            : getPdfImageObject(page, rawImg.objId).then(convertPdfImg);
+          decodedImages.set(rawImg.objId, decode);
+        }
+        const converted = await decode;
         if (!converted || (!converted.url && !converted.dataUrl)) return null;
 
         const extImg: ExtractedImage = {
@@ -325,7 +306,6 @@ async function extractPages(
         return {
           y: rawImg.topY,
           image: extImg,
-          dedupeKey: `${rawImg.objId}-${converted.width}x${converted.height}-${Math.round(rawImg.topY)}`,
         };
       } catch (error) {
         options?.signal?.throwIfAborted?.();
@@ -334,16 +314,7 @@ async function extractPages(
       }
     });
 
-    const resolvedImages = await Promise.all(imagePromises);
-    const seenAssetKeys = new Set<string>();
-    const pageExtractedImages: { y: number; image: ExtractedImage }[] = [];
-
-    for (const item of resolvedImages) {
-      if (!item) continue;
-      if (seenAssetKeys.has(item.dedupeKey)) continue;
-      seenAssetKeys.add(item.dedupeKey);
-      pageExtractedImages.push({ y: item.y, image: item.image });
-    }
+    const pageExtractedImages = (await Promise.all(imagePromises)).filter((item) => item !== null);
 
     const textLines: PdfTextLine[] = [];
     let lineY: number | null = null;
