@@ -1,4 +1,8 @@
 import React, { createContext, useContext, useState, useCallback } from "react";
+import { useSelector } from "react-redux";
+import { store, type RootState } from "../../store";
+import { formatNotificationDate } from "../../services/api/Notification.api";
+import { useSystemNotifications } from "./useSystemNotifications";
 import type {
   NotificationItemData,
   ToastItemData,
@@ -6,7 +10,7 @@ import type {
   ToastType,
 } from "./types";
 
-const initialNotifications: NotificationItemData[] = [];
+type LocalNotification = NotificationItemData & { account: string };
 
 const NotificationContext = createContext<NotificationContextType | undefined>(
   undefined
@@ -15,8 +19,13 @@ const NotificationContext = createContext<NotificationContextType | undefined>(
 export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
-  const [notifications, setNotifications] =
-    useState<NotificationItemData[]>(initialNotifications);
+  const account = useSelector((state: RootState) => state.auth.user?.id);
+  const [local, setNotifications] = useState<LocalNotification[]>([]);
+  const inbox = useSystemNotifications();
+  const notifications: NotificationItemData[] = [
+    ...inbox.items.map((item) => ({ ...item, type: "system" as const, createdAt: formatNotificationDate(item.createdAt) })),
+    ...local.filter((item) => item.account === account),
+  ];
   const [toasts, setToasts] = useState<ToastItemData[]>([]);
 
   // Deduplication cache to prevent duplicate toasts & notifications (e.g. StrictMode, double clicks)
@@ -25,27 +34,11 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const unreadCount = notifications.filter((n) => !n.isRead).length;
 
-  const markAsRead = useCallback((id: string) => {
-    setNotifications((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, isRead: true } : item))
-    );
-  }, []);
-
-  const markAllAsRead = useCallback(() => {
-    setNotifications((prev) => prev.map((item) => ({ ...item, isRead: true })));
-  }, []);
-
-  const removeNotification = useCallback((id: string) => {
-    setNotifications((prev) => prev.filter((item) => item.id !== id));
-  }, []);
-
-  const clearAllNotifications = useCallback(() => {
-    setNotifications([]);
-  }, []);
-
   const addNotification = useCallback(
     (notification: Omit<NotificationItemData, "id" | "createdAt" | "isRead">) => {
-      const dedupeKey = `${notification.type}::${notification.title.trim()}::${notification.message.trim()}`;
+      const owner = store.getState().auth.user?.id;
+      if (!owner) return;
+      const dedupeKey = `${owner}::${notification.type}::${notification.title.trim()}::${notification.message.trim()}`;
       const now = Date.now();
       const lastTime = recentNotifsRef.current.get(dedupeKey);
 
@@ -64,8 +57,9 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
         }
       }
 
-      const newNotif: NotificationItemData = {
+      const newNotif: LocalNotification = {
         ...notification,
+        account: owner,
         id: `notif-${now}-${Math.random().toString(36).substring(2, 6)}`,
         createdAt: "Vừa xong",
         isRead: false,
@@ -75,12 +69,13 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
         // Prevent duplicate if the most recent notification has identical content
         if (
           prev.length > 0 &&
+          prev[0].account === owner &&
           prev[0].title === newNotif.title &&
           prev[0].message === newNotif.message
         ) {
           return prev;
         }
-        return [newNotif, ...prev];
+        return [newNotif, ...prev.filter((item) => item.account === owner)].slice(0, 30);
       });
     },
     []
@@ -155,16 +150,31 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
     [showToastHelper]
   );
 
+  function updateNotifications(ids: string[], action: "read" | "dismiss") {
+    const selected = new Set(ids);
+    const remoteIds = inbox.items.filter(({ id }) => selected.has(id)).map(({ id }) => id);
+    void inbox.update(remoteIds, action).catch(() => {
+      showError("Chưa cập nhật được thông báo", "Vui lòng thử lại.");
+    });
+    setNotifications((items) => action === "dismiss"
+      ? items.filter(({ id }) => !selected.has(id))
+      : items.map((item) => selected.has(item.id) ? { ...item, isRead: true } : item));
+  }
+
   return (
     <NotificationContext.Provider
       value={{
         notifications,
         unreadCount,
         toasts,
-        markAsRead,
-        markAllAsRead,
-        removeNotification,
-        clearAllNotifications,
+        inboxLoading: inbox.loading,
+        inboxError: inbox.error,
+        inboxBusy: inbox.busy,
+        reloadInbox: inbox.reload,
+        markAsRead: (id) => updateNotifications([id], "read"),
+        markAllAsRead: () => updateNotifications(notifications.filter((item) => !item.isRead).map((item) => item.id), "read"),
+        removeNotification: (id) => updateNotifications([id], "dismiss"),
+        clearAllNotifications: () => updateNotifications(notifications.map((item) => item.id), "dismiss"),
         addNotification,
         addToast,
         removeToast,

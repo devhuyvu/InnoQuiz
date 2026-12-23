@@ -140,5 +140,45 @@ with sync_playwright() as playwright:
     page.wait_for_url(re.compile("/result/|/result$"))
     expect(page.get_by_text(passage, exact=False).first).to_be_visible()
     print("PASS author-only editing, reading passage, answer and result")
+
+    with browser.new_context(base_url=base, viewport={"width": 1280, "height": 900}) as admin_context:
+        admin = admin_context.new_page()
+        admin.goto("/admin/notifications")
+        admin.locator("#login-email").fill(ready["adminEmail"])
+        admin.locator("#login-password").fill(ready["password"])
+        admin.get_by_role("button", name="Đăng nhập", exact=True).click()
+        admin.get_by_role("link", name="Thông báo hệ thống", exact=True).click()
+        heading = admin.get_by_role("heading", name="Thông báo toàn hệ thống", exact=True)
+        expect(heading).to_be_visible()
+        broadcast_title = "Thông báo E2E " + uuid4().hex[:8]
+        broadcast_body = "Bảo trì lúc 21:30.\nHệ thống hoạt động lại lúc 22:00."
+        admin.locator("#broadcast-title").fill(broadcast_title)
+        admin.locator("#broadcast-message").fill(broadcast_body)
+        admin.get_by_role("button", name="Xem trước", exact=True).click()
+        expect(admin.get_by_role("heading", name="Xem trước thông báo gửi toàn hệ thống")).to_be_focused()
+        admin.get_by_role("button", name="Gửi toàn hệ thống", exact=True).click()
+        expect(admin.get_by_text("Đã gửi thông báo", exact=True)).to_be_visible()
+        expect(admin.get_by_text(broadcast_title, exact=True)).to_be_visible()
+
+        page.goto("/explore")
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.get_by_role("button", name=re.compile("^Thông báo")).click()
+        inbox = page.get_by_role("region", name="Danh sách thông báo")
+        expect(inbox.get_by_role("heading", name=broadcast_title)).to_be_visible()
+        expect(inbox.get_by_text("Hệ thống hoạt động lại lúc 22:00.", exact=False)).to_be_visible()
+        inbox.get_by_role("button", name="Đánh dấu đã đọc: " + broadcast_title).click()
+        expect(inbox.get_by_role("button", name="Đánh dấu đã đọc: " + broadcast_title)).to_have_count(0)
+        page.reload()
+        page.get_by_role("button", name=re.compile("^Thông báo")).click()
+        expect(inbox.get_by_role("heading", name=broadcast_title)).to_be_visible()
+        expect(inbox.get_by_role("button", name="Đánh dấu đã đọc: " + broadcast_title)).to_have_count(0)
+        inbox.get_by_role("button", name="Ẩn thông báo: " + broadcast_title).click()
+        expect(inbox.get_by_role("heading", name=broadcast_title)).to_have_count(0)
+
+        admin.get_by_role("button", name=re.compile("^Thông báo")).click()
+        admin_inbox = admin.get_by_role("region", name="Danh sách thông báo")
+        expect(admin_inbox.get_by_role("button", name="Đánh dấu đã đọc: " + broadcast_title)).to_be_visible()
+        print("PASS admin broadcast, mobile recipient, persistent read and account-only dismissal")
+
     assert not errors, errors
     browser.close()

@@ -17,6 +17,7 @@ interface NotificationItemProps {
   onMarkAsRead: (id: string) => void;
   onRemove: (id: string) => void;
   onCloseDropdown?: () => void;
+  busy?: boolean;
 }
 
 const getTypeIcon = (type: NotificationType) => {
@@ -65,6 +66,7 @@ export const NotificationItem: React.FC<NotificationItemProps> = ({
   onMarkAsRead,
   onRemove,
   onCloseDropdown,
+  busy = false,
 }) => {
   const { icon: Icon, bgColor, badgeBg, label } = getTypeIcon(notification.type);
 
@@ -91,7 +93,7 @@ export const NotificationItem: React.FC<NotificationItemProps> = ({
       </div>
 
       <h4
-        className={`text-xs font-bold leading-snug line-clamp-1 ${
+        className={`text-sm font-bold leading-snug wrap-anywhere ${
           notification.isRead
             ? "text-[#1E293B] dark:text-slate-200"
             : "text-[#4F46E5] dark:text-indigo-400"
@@ -100,7 +102,7 @@ export const NotificationItem: React.FC<NotificationItemProps> = ({
         {notification.title}
       </h4>
 
-      <p className="text-xs text-[#64748B] dark:text-slate-400 mt-0.5 leading-relaxed line-clamp-2">
+      <p className="text-sm text-[#475569] dark:text-slate-300 mt-1 leading-relaxed whitespace-pre-wrap wrap-anywhere">
         {notification.message}
       </p>
 
@@ -139,10 +141,7 @@ export const NotificationItem: React.FC<NotificationItemProps> = ({
             {content}
           </Link>
         ) : (
-          <div
-            onClick={handleClickItem}
-            className="flex-1 min-w-0 cursor-pointer block group-hover:text-indigo-900 dark:group-hover:text-indigo-200"
-          >
+          <div className="flex-1 min-w-0">
             {content}
           </div>
         )}
@@ -154,28 +153,32 @@ export const NotificationItem: React.FC<NotificationItemProps> = ({
           )}
 
           {/* Quick Action buttons visible on hover */}
-          <div className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1 bg-white/90 dark:bg-slate-800/90 backdrop-blur-xs p-1 rounded-lg shadow-xs border border-[#E2E8F0] dark:border-slate-700">
+          <div className="flex flex-col gap-1">
             {!notification.isRead && (
               <button
                 type="button"
+                disabled={busy}
+                aria-label={`Đánh dấu đã đọc: ${notification.title}`}
                 onClick={(e) => {
                   e.stopPropagation();
                   onMarkAsRead(notification.id);
                 }}
                 title="Đánh dấu đã đọc"
-                className="p-1 rounded-md text-[#64748B] dark:text-slate-400 hover:text-[#4F46E5] dark:hover:text-indigo-400 hover:bg-[#EEF2FF] dark:hover:bg-slate-700 transition-colors"
+                className="grid size-8 place-items-center rounded-md text-slate-600 dark:text-slate-300 hover:bg-indigo-50 dark:hover:bg-slate-700"
               >
                 <Check className="w-3.5 h-3.5" />
               </button>
             )}
             <button
               type="button"
+              disabled={busy}
+              aria-label={`Ẩn thông báo: ${notification.title}`}
               onClick={(e) => {
                 e.stopPropagation();
                 onRemove(notification.id);
               }}
-              title="Xóa thông báo"
-              className="p-1 rounded-md text-[#64748B] dark:text-slate-400 hover:text-[#EF4444] dark:hover:text-red-400 hover:bg-[#FEF2F2] dark:hover:bg-red-950/40 transition-colors"
+              title="Ẩn khỏi tài khoản của bạn"
+              className="grid size-8 place-items-center rounded-md text-slate-600 dark:text-slate-300 hover:bg-red-50 dark:hover:bg-red-950/40"
             >
               <Trash2 className="w-3.5 h-3.5" />
             </button>

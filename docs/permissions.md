@@ -15,6 +15,8 @@ Máy chủ xác nhận tài khoản đã kích hoạt, email đã xác minh và 
 | Theo dõi, đóng phòng, công bố kết quả, nộp thay | Không | Không | Hoạt động mình tổ chức | Toàn hệ thống |
 | Xem chi tiết, phúc khảo và xuất báo cáo bài làm | Không | Xem kết quả của mình khi được công bố | Theo phạm vi giảng dạy bên dưới | Toàn hệ thống |
 | Quản lý vai trò, trạng thái tài khoản, hỗ trợ, nhật ký | Không | Không | Không | Có |
+| Gửi thông báo toàn hệ thống | Không | Không | Không | Có |
+| Nhận thông báo, đánh dấu đã đọc hoặc ẩn trong tài khoản | Không | Có | Có | Có |
 | Truy cập cổng nội bộ | Không | Không | `/teacher` | `/admin` |
 
 ## Các giới hạn theo dữ liệu

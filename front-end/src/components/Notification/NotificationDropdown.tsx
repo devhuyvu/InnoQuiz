@@ -4,7 +4,6 @@ import {
   CheckCheck,
   Trash2,
   Inbox,
-  Sparkles,
   X,
 } from "lucide-react";
 import { useNotification } from "./NotificationContext";
@@ -25,6 +24,10 @@ export const NotificationDropdown: React.FC<NotificationDropdownProps> = ({
     markAllAsRead,
     removeNotification,
     clearAllNotifications,
+    inboxLoading,
+    inboxError,
+    inboxBusy,
+    reloadInbox,
   } = useNotification();
 
   const [activeTab, setActiveTab] = useState<"all" | "unread" | NotificationType>("all");
@@ -54,7 +57,7 @@ export const NotificationDropdown: React.FC<NotificationDropdownProps> = ({
               )}
             </div>
             <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate">
-              Tin tức & kết quả làm bài của bạn
+              Thông báo hệ thống và cá nhân
             </p>
           </div>
         </div>
@@ -65,6 +68,8 @@ export const NotificationDropdown: React.FC<NotificationDropdownProps> = ({
             <button
               type="button"
               onClick={markAllAsRead}
+              disabled={inboxBusy}
+              aria-label="Đánh dấu tất cả là đã đọc"
               className="p-1.5 rounded-xl text-[#4F46E5] dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-slate-800 transition-colors text-xs font-semibold flex items-center gap-1 cursor-pointer"
               title="Đánh dấu tất cả là đã đọc"
             >
@@ -77,8 +82,10 @@ export const NotificationDropdown: React.FC<NotificationDropdownProps> = ({
             <button
               type="button"
               onClick={clearAllNotifications}
+              disabled={inboxBusy}
+              aria-label="Ẩn tất cả thông báo khỏi tài khoản của bạn"
               className="p-1.5 rounded-xl text-slate-500 dark:text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors text-xs font-semibold flex items-center gap-1 cursor-pointer"
-              title="Xóa tất cả thông báo"
+              title="Ẩn tất cả thông báo"
             >
               <Trash2 className="w-4 h-4" />
             </button>
@@ -150,6 +157,9 @@ export const NotificationDropdown: React.FC<NotificationDropdownProps> = ({
 
       {/* Notification List */}
       <div className="max-h-[50vh] sm:max-h-[380px] overflow-y-auto p-2.5 sm:p-3 space-y-2 divide-y-0 scrollbar-thin flex-1">
+        {inboxError && <p role="alert" className="p-2 text-sm">Chưa tải được thông báo hệ thống.{" "}
+          <button type="button" onClick={reloadInbox} className="cursor-pointer underline">Thử lại</button>
+        </p>}
         {filteredNotifications.length > 0 ? (
           filteredNotifications.map((item) => (
             <NotificationItem
@@ -158,9 +168,12 @@ export const NotificationDropdown: React.FC<NotificationDropdownProps> = ({
               onMarkAsRead={markAsRead}
               onRemove={removeNotification}
               onCloseDropdown={onClose}
+              busy={inboxBusy}
             />
           ))
-        ) : (
+        ) : inboxLoading ? (
+          <p role="status" className="p-4 text-sm">Đang tải thông báo…</p>
+        ) : inboxError ? null : (
           <div className="py-10 px-4 text-center flex flex-col items-center justify-center">
             <div className="w-14 h-14 rounded-full bg-[#EEF2FF] dark:bg-indigo-950/60 flex items-center justify-center text-[#4F46E5] dark:text-indigo-400 mb-3 shadow-inner">
               <Inbox className="w-7 h-7" />
@@ -176,11 +189,7 @@ export const NotificationDropdown: React.FC<NotificationDropdownProps> = ({
       </div>
 
       {/* Footer */}
-      <div className="p-3 bg-[#F8FAFC] dark:bg-[#0B0F19] border-t border-[#E2E8F0] dark:border-slate-800 flex items-center justify-between text-xs shrink-0">
-        <div className="flex items-center gap-1.5 text-[#64748B] dark:text-slate-400 text-[11px] font-semibold truncate mr-2">
-          <Sparkles className="w-3.5 h-3.5 text-[#4F46E5] dark:text-indigo-400 shrink-0" />
-          <span className="truncate">InnoQuiz Notification Center</span>
-        </div>
+      <div className="p-3 bg-[#F8FAFC] dark:bg-[#0B0F19] border-t border-[#E2E8F0] dark:border-slate-800 flex items-center justify-end text-xs shrink-0">
         <button
           type="button"
           onClick={onClose}

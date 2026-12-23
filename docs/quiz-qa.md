@@ -14,6 +14,13 @@
 4. Từ frontend, đặt `VITE_BASE_URL=http://127.0.0.1:3220/v1` và chạy `npm run dev -- --host 127.0.0.1`. Dùng đúng cổng API nếu đã đổi. Tại thư mục gốc, đặt `E2E_READY_FILE` trỏ tới cùng tệp JSON, đặt `E2E_WEB_URL` theo URL của Vite nếu khác cổng mặc định 5173. Với Python có Playwright và Chrome, chạy `python front-end/scripts/browser-e2e.py`.
 5. Đóng frontend sau khi kiểm thử. Nhấn Enter trong terminal của backend đang ở chế độ `--serve` để đóng API và xóa lược đồ thử nghiệm.
 
+## Thông báo toàn hệ thống
+
+- Chạy `npx prisma migrate deploy` từ backend để tạo bảng thông báo và bổ sung các cột môn học còn thiếu trong lịch sử migration. Khi dựng môi trường kiểm thử mới, dùng cơ sở dữ liệu riêng với schema `public`. Migration cũ `20260929130000_add_answer_media` tìm tên kiểu trên toàn cơ sở dữ liệu, nên có thể lỗi nếu chạy trong schema mới dùng chung với schema đã có kiểu `QuestionMediaType`.
+- Quản trị viên vào **Báo cáo & Hệ thống → Thông báo hệ thống**, soạn tiêu đề và nội dung, xem trước rồi chọn **Gửi toàn hệ thống**.
+- Chuông đồng bộ khi mở và định kỳ mỗi 45 giây khi trang đang hiển thị. Chuông hiển thị tối đa 30 thông báo hệ thống gần nhất chưa bị ẩn. Đánh dấu đã đọc hoặc ẩn chỉ ảnh hưởng đến tài khoản hiện tại. Người đăng nhập sau vẫn có thể nhận thông báo.
+- HTTP E2E kiểm tra quyền gửi, hai yêu cầu gửi đồng thời, nhật ký và trạng thái riêng từng tài khoản. Chrome E2E kiểm tra gửi qua màn hình quản trị và đọc trên giao diện điện thoại.
+
 ## Ca PDF
 
 | Tệp kiểm thử | Kết quả mong đợi |

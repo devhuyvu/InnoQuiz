@@ -25,6 +25,10 @@ export interface ToastItemData {
 export interface NotificationContextType {
   notifications: NotificationItemData[];
   unreadCount: number;
+  inboxLoading: boolean;
+  inboxError: boolean;
+  inboxBusy: boolean;
+  reloadInbox: () => void;
   toasts: ToastItemData[];
   markAsRead: (id: string) => void;
   markAllAsRead: () => void;

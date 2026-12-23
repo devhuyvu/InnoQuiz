@@ -1,11 +1,13 @@
-import React, { useState, useRef, useEffect } from "react";
+import React, { useId, useState, useRef, useEffect } from "react";
 import { Bell } from "lucide-react";
 import { useNotification } from "./NotificationContext";
 import { NotificationDropdown } from "./NotificationDropdown";
 
 export const NotificationBell: React.FC = () => {
   const [isOpen, setIsOpen] = useState(false);
-  const { unreadCount } = useNotification();
+  const { unreadCount, reloadInbox } = useNotification();
+  const panelId = useId();
+  const buttonRef = useRef<HTMLButtonElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   // Close dropdown on click outside or Escape key
@@ -22,6 +24,7 @@ export const NotificationBell: React.FC = () => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setIsOpen(false);
+        buttonRef.current?.focus();
       }
     };
 
@@ -40,13 +43,19 @@ export const NotificationBell: React.FC = () => {
     <div className="relative inline-block" ref={dropdownRef}>
       {/* Bell Button */}
       <button
+        ref={buttonRef}
         type="button"
-        onClick={() => setIsOpen((prev) => !prev)}
+        onClick={() => {
+          if (!isOpen) reloadInbox();
+          setIsOpen(!isOpen);
+        }}
         className={`relative p-2 rounded-xl text-[#64748B] hover:text-[#4F46E5] hover:bg-[#EEF2FF] transition-all cursor-pointer ${
           isOpen ? "text-[#4F46E5] bg-[#EEF2FF] ring-2 ring-[#C7D2FE]" : ""
         }`}
         title="Thông báo"
-        aria-label="Thông báo"
+        aria-label={unreadCount ? `Thông báo, ${unreadCount} chưa đọc` : "Thông báo"}
+        aria-expanded={isOpen}
+        aria-controls={isOpen ? panelId : undefined}
       >
         <Bell className="w-5 h-5 transition-transform duration-200 active:scale-90" />
 
@@ -70,8 +79,11 @@ export const NotificationBell: React.FC = () => {
           />
 
           {/* Container: Căn đều 2 lề trên mobile (inset-x-3), thả xuống gọn gàng từ icon trên desktop */}
-          <div className="fixed inset-x-3 top-16 sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-3 z-50 flex justify-center sm:block pointer-events-auto">
-            <NotificationDropdown onClose={() => setIsOpen(false)} />
+          <div id={panelId} role="region" aria-label="Danh sách thông báo" className="fixed inset-x-3 top-16 sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-3 z-50 flex justify-center sm:block pointer-events-auto">
+            <NotificationDropdown onClose={() => {
+              setIsOpen(false);
+              buttonRef.current?.focus();
+            }} />
           </div>
         </>
       )}
