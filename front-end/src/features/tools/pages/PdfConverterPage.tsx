@@ -188,6 +188,7 @@ export const PdfConverterPage: React.FC = () => {
   const currentJobRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
   const cachedBlocksRef = useRef<DocumentBlock[]>([]);
+  const originalDocumentRef = useRef<{ text: string; blocks: DocumentBlock[] } | null>(null);
 
   const [rawTextInput, setRawTextInput] = useState<string>("");
   const [activeView, setActiveView] = useState<"cards" | "text" | "json">(
@@ -243,6 +244,7 @@ export const PdfConverterPage: React.FC = () => {
     const controller = new AbortController();
     abortRef.current = controller;
     cachedBlocksRef.current = [];
+    originalDocumentRef.current = null;
     setRawTextInput("");
 
     const jobId = ++currentJobRef.current;
@@ -292,6 +294,7 @@ export const PdfConverterPage: React.FC = () => {
       if (jobId !== currentJobRef.current || controller.signal.aborted) return;
 
       cachedBlocksRef.current = document.blocks;
+      if (document.type !== "json") originalDocumentRef.current = document;
 
       setRawTextInput(document.text);
       resetPreview(parsed);
@@ -378,9 +381,10 @@ export const PdfConverterPage: React.FC = () => {
       cachedBlocksRef.current.length > 0
         ? cachedBlocksRef.current
         : state.result?.blocks || [];
-    const parsed = converterResultToParseResult(
-      convertText(text, state.examTitle, availableBlocks),
-    );
+    const original = originalDocumentRef.current;
+    const parsed = converterResultToParseResult(original?.text === text
+      ? convertDocumentBlocks(original.blocks, state.examTitle)
+      : convertText(text, state.examTitle, availableBlocks));
     if (parsed.blocks && parsed.blocks.length > 0) {
       cachedBlocksRef.current = parsed.blocks;
     }
@@ -1277,7 +1281,7 @@ export const PdfConverterPage: React.FC = () => {
                       </h3>
                       <p className="text-sm leading-6 text-slate-600 dark:text-slate-300">
                         Ghi phạm vi câu hỏi trước đoạn văn như ví dụ dưới đây. Mỗi câu sẽ giữ đoạn đọc khi đảo thứ tự.
-                        Đặt dấu <strong>*</strong> trước đáp án đúng hoặc chọn đáp án sau khi nhập.
+                        Tệp Word hỗ trợ chữ màu và tô sáng trên đáp án đúng. Với văn bản thuần, đặt dấu <strong>*</strong> trước đáp án đúng.
                       </p>
                       <pre className="whitespace-pre-wrap rounded-lg border border-slate-200 bg-white p-4 font-sans text-sm leading-6 dark:border-slate-700 dark:bg-slate-950">{readingExample}</pre>
                       {!isReading && !rawTextInput.trim() && (
@@ -1487,7 +1491,9 @@ export const PdfConverterPage: React.FC = () => {
                                           normalizedQuestion?.options[aIdx];
                                         const sourceEvidence = normalizedOption?.evidence?.flatMap((item) => {
                                           if (item.type === "ANSWER_KEY_LINE") return ["Đáp án ghi trong tài liệu"];
-                                          if (item.type === "PDF_COLOR" && item.description) return [item.description];
+                                          if (["PDF_COLOR", "DOCX_FONT_COLOR", "DOCX_HIGHLIGHT"].includes(item.type) && item.description) {
+                                            return [item.description];
+                                          }
                                           return [];
                                         });
                                         return (

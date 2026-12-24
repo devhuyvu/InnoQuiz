@@ -1,11 +1,11 @@
 import { OPS } from "pdfjs-dist";
 import type { PDFDocumentProxy, PDFPageProxy, TextItem } from "pdfjs-dist/types/src/display/api";
-import type { PdfAnswerMark } from "../types/converter.types";
+import type { AnswerColorMark } from "../types/converter.types";
 
 export type PdfTextRun = { start: number; item: TextItem };
 export type PdfTextLine = { y: number; raw: string; text: string; runs: PdfTextRun[] };
 type Rect = { left: number; top: number; right: number; bottom: number };
-type Color = PdfAnswerMark["color"];
+type Color = "yellow" | "red";
 type CanvasHandle = { context: CanvasRenderingContext2D };
 type Viewport = ReturnType<PDFPageProxy["getViewport"]>;
 
@@ -102,7 +102,7 @@ export async function readPdfAnswerColors(
   ops: Awaited<ReturnType<PDFPageProxy["getOperatorList"]>>,
   lines: PdfTextLine[],
   signal?: AbortSignal,
-): Promise<PdfAnswerMark[]> {
+): Promise<AnswerColorMark[]> {
   if (!containsAnswerColors(ops)) return [];
   const candidates = lines.map(({ raw }) => optionRanges(raw));
   if (candidates.every((ranges) => ranges.length === 0)) return [];
@@ -122,13 +122,16 @@ export async function readPdfAnswerColors(
     } finally {
       signal?.removeEventListener("abort", cancel);
     }
-    const marks: PdfAnswerMark[] = [];
+    const marks: AnswerColorMark[] = [];
     candidates.forEach((ranges, lineIndex) => {
       const { runs } = lines[lineIndex];
       for (const { label, start, markerEnd, end } of ranges) {
         const color = sampleColor(surface.context, rangeBounds(runs, start, end, viewport))
           ?? sampleColor(surface.context, rangeBounds(runs, start, markerEnd, viewport));
-        if (color) marks.push({ lineIndex, label, color });
+        if (color) marks.push({
+          lineIndex, label, type: "PDF_COLOR",
+          description: color === "yellow" ? "Tô vàng trong PDF" : "Đánh dấu đỏ trong PDF",
+        });
       }
     });
     return marks;

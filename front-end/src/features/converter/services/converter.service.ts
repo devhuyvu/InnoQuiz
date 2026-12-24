@@ -23,7 +23,7 @@ import {
   type DocumentParseAudit,
   type SourceOptionMarker,
   type OptionMode,
-  type PdfAnswerMark,
+  type AnswerColorMark,
   PARSER_VERSION,
 } from "../types/converter.types";
 import {
@@ -61,7 +61,8 @@ interface RawCandidateLine {
   source?: SourcePosition;
   blockId?: string;
   page?: number;
-  pdfAnswerMarks?: PdfAnswerMark[];
+  answerColorMarks?: AnswerColorMark[];
+  docxOptionSet?: boolean;
   numberedCode?: boolean;
 }
 
@@ -115,6 +116,29 @@ function createMedia(block: ImageDocumentBlock, order: number): NormalizedMedia 
       blockIndex: block.order,
     },
   };
+}
+
+function splitDocxOptionSets(candidate: RawQuestionCandidate): RawQuestionCandidate[] {
+  const boundaries = candidate.lines.flatMap((line, index) => line.docxOptionSet ? [index] : []);
+  if (!boundaries.length) return [candidate];
+  const stem = candidate.lines.slice(0, boundaries[0]);
+  if (!stem.length || stem.some((line) => isOptionLine(line.sanitized))) return [candidate];
+
+  const firstSet = candidate.lines[boundaries[0]].source?.blockIndex ?? Infinity;
+  return boundaries.map((start, index) => {
+    const end = boundaries[index + 1] ?? candidate.lines.length;
+    const startBlock = candidate.lines[start].source?.blockIndex ?? Infinity;
+    const endBlock = candidate.lines[end]?.source?.blockIndex ?? Infinity;
+    return {
+      ...candidate,
+      tempId: candidate.tempId + "-set-" + (index + 1),
+      lines: [...stem, ...candidate.lines.slice(start + 1, end)],
+      media: candidate.media.filter((item) => {
+        const block = item.source?.blockIndex;
+        return block === undefined || block < firstSet || (block >= startBlock && block < endBlock);
+      }),
+    };
+  });
 }
 
 /**
@@ -296,7 +320,7 @@ function partitionDocumentCandidates(
         cand.passage = passage.text;
       }
     }
-    sec.candidates.push(cand);
+    sec.candidates.push(...splitDocxOptionSets(cand));
   };
 
   for (const block of orderedBlocks) {
@@ -319,15 +343,15 @@ function partitionDocumentCandidates(
     const decoded = decodeLegacyEncodedLineBreaks(block.content);
     const sanitizedBlock = sanitizeControlCharacters(decoded);
     const lines = sanitizedBlock.split("\n");
-    const colorMarks = new Map<number, PdfAnswerMark[]>();
-    for (const mark of block.pdfAnswerMarks ?? []) {
+    const colorMarks = new Map<number, AnswerColorMark[]>();
+    for (const mark of block.answerColorMarks ?? []) {
       const row = colorMarks.get(mark.lineIndex) ?? [];
       row.push(mark);
       colorMarks.set(mark.lineIndex, row);
     }
 
     for (const [lineIndex, rawLine] of lines.entries()) {
-      const pdfAnswerMarks = colorMarks.get(lineIndex);
+      const answerColorMarks = colorMarks.get(lineIndex);
       const sanitized = rawLine.trim();
       if (!sanitized) continue;
       if (!currentCandidate && /\(\s*\d+$/.test(currentSectionTitle) && /^(?:câu(?:\s+hỏi)?|questions?)\s*\)$/iu.test(sanitized)) {
@@ -516,7 +540,7 @@ function partitionDocumentCandidates(
               {
                 rawText: rawLine,
                 sanitized,
-                pdfAnswerMarks,
+                answerColorMarks,
                 source: { page: block.page, blockIndex: block.order },
                 blockId: block.id,
                 page: block.page,
@@ -536,7 +560,8 @@ function partitionDocumentCandidates(
         currentCandidate.lines.push({
           rawText: rawLine,
           sanitized,
-          pdfAnswerMarks,
+          answerColorMarks,
+          docxOptionSet: block.sourceFormat === "DOCX" && /^bộ\s+lựa\s+chọn\s+\d+\s*[:.]?$/iu.test(sanitized),
           source: { page: block.page, blockIndex: block.order },
           blockId: block.id,
           page: block.page,
@@ -797,7 +822,7 @@ function parseQuestionCandidate(
       contentParts: string[];
       isCode: boolean;
       blockIds: string[];
-      colorMark?: PdfAnswerMark;
+      colorMark?: AnswerColorMark;
     }
     const parsedOptions: MutableOptAcc[] = [];
     let currentOpt: MutableOptAcc | null = null;
@@ -850,7 +875,7 @@ function parseQuestionCandidate(
           parsedOptions.push({
             label,
             hasStar,
-            colorMark: lObj.pdfAnswerMarks?.find((mark) => mark.label === label),
+            colorMark: lObj.answerColorMarks?.find((mark) => mark.label === label),
             contentParts: [inOpt.content],
             isCode: false,
             blockIds: [lObj.blockId].filter((b): b is string => Boolean(b)),
@@ -869,7 +894,7 @@ function parseQuestionCandidate(
         currentOpt = {
           label,
           hasStar,
-          colorMark: lObj.pdfAnswerMarks?.find((mark) => mark.label === label),
+          colorMark: lObj.answerColorMarks?.find((mark) => mark.label === label),
           contentParts: [contentStart],
           isCode: false,
           blockIds: [lObj.blockId].filter((b): b is string => Boolean(b)),
@@ -909,10 +934,10 @@ function parseQuestionCandidate(
             confidence: 0.95,
           }] : []),
           ...(opt.colorMark ? [{
-            type: "PDF_COLOR" as const,
+            type: opt.colorMark.type,
             sourceBlockId: opt.blockIds[0] || `q-${secOrder}-${qOrder}`,
             confidence: 0.9,
-            description: opt.colorMark.color === "yellow" ? "Tô vàng trong PDF" : "Đánh dấu đỏ trong PDF",
+            description: opt.colorMark.description,
           }] : []),
         ],
         media: [],
