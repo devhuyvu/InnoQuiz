@@ -2,6 +2,7 @@ import fs from "fs";
 import assert from "assert";
 import { createServer } from "vite";
 import * as pdfjsLib from "pdfjs-dist/legacy/build/pdf.mjs";
+import { Document, Packer, Paragraph, TextRun } from "docx";
 
 const server = await createServer({
   root: process.cwd(),
@@ -431,6 +432,45 @@ B. Xe máy`);
     const res = convertText("1. Mùa thu bắt đầu.\n2. Lá vàng rơi.");
     assert.strictEqual(res.normalized.statistics.totalQuestions, 0);
     assert.strictEqual(res.normalized.warnings[0].code, "NO_QUESTIONS");
+  });
+
+  await itAsync("Word color marks the matching option, keeps choice sets separate, and surfaces conflicts", async () => {
+    const paragraph = (...parts) => new Paragraph({ children: parts.map((part) => new TextRun(part)) });
+    const doc = await Packer.toBuffer(new Document({ sections: [{ children: [
+      paragraph({ text: "1. Chọn đáp án theo định dạng?", color: "FF0000" }),
+      paragraph("Bộ lựa chọn 1"),
+      paragraph({ text: "A. ", color: "006347" }, "Hà Nội  ", "B. Đà Nẵng"),
+      paragraph("C. Huế"),
+      paragraph({ text: "D. Cần Thơ", color: "000000" }),
+      paragraph("Bộ lựa chọn 2"),
+      paragraph("A. Hà Nội"),
+      paragraph("B. ", { text: "Đà Nẵng", highlight: "yellow" }),
+      paragraph("C. Huế"),
+      paragraph("D. Cần Thơ"),
+      paragraph("2. Đáp án có màu mâu thuẫn với khóa ghi cuối câu?"),
+      paragraph("A. Hà Nội"),
+      paragraph({ text: "B. Đà Nẵng", color: "FF0000" }),
+      paragraph("C. Huế"),
+      paragraph("D. Cần Thơ"),
+      paragraph("Đáp án: D"),
+      paragraph("3. Tiêu đề có màu, các lựa chọn để mặc định?"),
+      paragraph("A. Hà Nội"),
+      paragraph("B. Đà Nẵng"),
+      paragraph({ text: "C. Huế", color: "555555" }),
+      paragraph("D. Cần Thơ"),
+    ] }] }));
+    const blocks = await extractDocxBlocks(new File([doc], "word-colors.docx"));
+    const result = convertDocumentBlocks(blocks);
+    const questions = result.normalized.sections.flatMap((section) => section.questions);
+    assert.deepEqual(questions.map((q) => q.sourceNumber), [1, 1, 2, 3]);
+    assert.ok(questions.every((q) => q.options.length === 4));
+    assert.deepEqual(questions.map((q) => q.options.filter((option) => option.isCorrect).map((option) => option.label)), [
+      ["A"], ["B"], [], [],
+    ]);
+    assert.equal(questions[0].options[0].evidence[0].type, "DOCX_FONT_COLOR");
+    assert.equal(questions[1].options[1].evidence[0].type, "DOCX_HIGHLIGHT");
+    assert.equal(questions[2].answerStatus, "AMBIGUOUS");
+    assert.equal(questions[3].answerStatus, "MISSING");
   });
 
   console.log(`TEST SUMMARY: ${passed} PASSED, ${failed} FAILED`);

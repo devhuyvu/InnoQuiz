@@ -2,6 +2,7 @@ import mammoth from "mammoth";
 import type { DocumentBlock, ExtractedImage, TextStyle } from "../types/converter.types";
 import type { ReadDocumentProgress } from "../../../utils/fileDocumentReader";
 import { decodeLegacyEncodedLineBreaks } from "../normalizers/legacy-linebreak.normalizer";
+import { readDocxAnswerColors } from "./docx-answer-colors";
 
 function createAssetId(): string {
   return typeof crypto !== "undefined" && "randomUUID" in crypto
@@ -25,7 +26,9 @@ function extractNodeText(node: Node): string {
     return node.textContent || "";
   }
   if (node instanceof Element) {
-    if (node.tagName.toLowerCase() === "img") {
+    const tag = node.tagName.toLowerCase();
+    if (tag === "br") return "\n";
+    if (tag === "img") {
       return "";
     }
     let res = "";
@@ -52,7 +55,11 @@ function extractElementStyle(el: Element): TextStyle {
   };
 }
 
-function parseHtmlFallback(html: string, fileName?: string): DocumentBlock[] {
+function parseHtmlFallback(
+  html: string,
+  fileName: string,
+  takeAnswerColors: Awaited<ReturnType<typeof readDocxAnswerColors>>,
+): DocumentBlock[] {
   const blocks: DocumentBlock[] = [];
   let order = 0;
   const tagRegex = /<(p|h[1-6]|li|table)[^>]*>(.*?)<\/\1>|<img[^>]+src=["']([^"']+)["'][^>]*>/gis;
@@ -80,7 +87,7 @@ function parseHtmlFallback(html: string, fileName?: string): DocumentBlock[] {
     } else {
       const tag = match[1]?.toLowerCase();
       const rawInner = match[2] || "";
-      const text = rawInner.replace(/<[^>]+>/g, "").trim();
+      const text = rawInner.replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "").trim();
       const decoded = decodeLegacyEncodedLineBreaks(text);
 
       if (tag === "table") {
@@ -103,9 +110,11 @@ function parseHtmlFallback(html: string, fileName?: string): DocumentBlock[] {
           id: createAssetId(),
           kind: "TEXT",
           type: "TEXT",
+          sourceFormat: "DOCX",
           content: decoded,
           rawText: text,
           normalizedText: decoded,
+          answerColorMarks: takeAnswerColors(decoded),
           order,
           source: { fileName: fileName || "document.docx", blockIndex: order },
         });
@@ -161,7 +170,7 @@ export async function extractDocxBlocks(
     ...(buffer ? { buffer } : {}),
   } as unknown as { arrayBuffer: ArrayBuffer };
 
-  const result = await mammoth.convertToHtml(mammothOptions, {
+  const [result, takeAnswerColors] = await Promise.all([mammoth.convertToHtml(mammothOptions, {
     ignoreEmptyParagraphs: false,
     convertImage: mammoth.images.imgElement(async (image) => {
       const base64 = await image.readAsBase64String();
@@ -170,12 +179,12 @@ export async function extractDocxBlocks(
         "data-asset-id": createAssetId(),
       } as { src: string };
     }),
-  });
+  }), readDocxAnswerColors(arrayBuffer)]);
 
   options?.signal?.throwIfAborted?.();
 
   if (typeof DOMParser === "undefined") {
-    return parseHtmlFallback(result.value, file.name);
+    return parseHtmlFallback(result.value, file.name, takeAnswerColors);
   }
 
   const document = new DOMParser().parseFromString(result.value, "text/html");
@@ -263,9 +272,11 @@ export async function extractDocxBlocks(
         id: createAssetId(),
         kind: "TEXT",
         type: "TEXT",
+        sourceFormat: "DOCX",
         content: decoded,
         rawText,
         normalizedText: decoded,
+        answerColorMarks: takeAnswerColors(decoded),
         style,
         order,
         source: {

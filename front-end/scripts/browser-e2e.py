@@ -23,7 +23,8 @@ with sync_playwright() as playwright:
     page.set_default_timeout(12000)
 
     def login(role, path="/login"):
-        page.goto(path)
+        if page.url != base + path:
+            page.goto(path)
         page.locator("#login-email").fill(ready[role + "Email"])
         password = ready["teacherPassword"] if role == "teacher" else ready["password"]
         page.locator("#login-password").fill(password)
@@ -115,6 +116,11 @@ with sync_playwright() as playwright:
     expect(page.get_by_role("button", name=re.compile("The first choice.*Tô vàng trong PDF"))).to_have_attribute("aria-pressed", "false")
     expect(page.get_by_role("button", name=re.compile("The second choice.*Đánh dấu đỏ trong PDF"))).to_have_attribute("aria-pressed", "false")
 
+    page.get_by_role("button", name="Chuyển đổi văn bản", exact=True).click()
+    expect(page.get_by_role("button", name=re.compile("Paris.*Tô vàng trong PDF"))).to_have_attribute("aria-pressed", "true")
+    expect(page.get_by_role("button", name=re.compile("Parrot.*Đánh dấu đỏ trong PDF"))).to_have_attribute("aria-pressed", "true")
+    expect(page.get_by_role("button", name=re.compile("The first choice.*Tô vàng trong PDF"))).to_have_attribute("aria-pressed", "false")
+
     file_input.set_input_files(fixtures / "inline-keys-shared-images.pdf")
     expect(page.get_by_text("2 phần · 5 câu hỏi", exact=True)).to_be_visible()
     expect(page.get_by_role("button", name=re.compile("Khối điều khiển.*Đáp án ghi trong tài liệu"))).to_have_attribute("aria-pressed", "true")
@@ -141,8 +147,8 @@ with sync_playwright() as playwright:
     page.wait_for_url(re.compile("/my-quizzes"))
     print("PASS prose-only PDF, reading PDF, draft persistence and publication")
 
-    context.clear_cookies()
-    page.evaluate("localStorage.clear()")
+    page.locator('button[aria-label="Đăng xuất"][title="Đăng xuất"]').click()
+    page.wait_for_url(base + "/login")
     login("teacher")
     page.goto("/explore?search=" + quiz_title.replace(" ", "+"))
     page.get_by_role("link", name=quiz_title, exact=True).click()

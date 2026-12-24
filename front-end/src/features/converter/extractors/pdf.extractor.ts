@@ -1,7 +1,7 @@
 import * as pdfjsLib from "pdfjs-dist";
 import pdfjsWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import type { PDFDocumentProxy, PDFPageProxy, TextItem } from "pdfjs-dist/types/src/display/api";
-import type { DocumentBlock, ExtractedImage, PdfAnswerMark } from "../types/converter.types";
+import type { DocumentBlock, ExtractedImage, AnswerColorMark } from "../types/converter.types";
 import type { ReadDocumentOptions } from "../../../utils/fileDocumentReader";
 import { decodeLegacyEncodedLineBreaks } from "../normalizers/legacy-linebreak.normalizer";
 
@@ -357,7 +357,7 @@ async function extractPages(
       console.warn("Không đọc được màu đánh dấu trên trang PDF", pageNumber, error);
       return [];
     });
-    const marksByLine = new Map<number, PdfAnswerMark[]>();
+    const marksByLine = new Map<number, AnswerColorMark[]>();
     for (const mark of marks) {
       const entries = marksByLine.get(mark.lineIndex) ?? [];
       entries.push(mark);
@@ -368,11 +368,11 @@ async function extractPages(
       const content = indices.map((index) => textLines[index].text).join("\n").trim();
       if (!content) return;
       let lineIndex = 0;
-      const pdfAnswerMarks: PdfAnswerMark[] = [];
+      const answerColorMarks: AnswerColorMark[] = [];
       for (const index of indices) {
         const decodedLines = textLines[index].text.split("\n");
         if (decodedLines.length === 1) {
-          for (const mark of marksByLine.get(index) ?? []) pdfAnswerMarks.push({ ...mark, lineIndex });
+          for (const mark of marksByLine.get(index) ?? []) answerColorMarks.push({ ...mark, lineIndex });
         }
         lineIndex += decodedLines.length;
       }
@@ -388,7 +388,7 @@ async function extractPages(
         sourceName: file.name,
         sourceFormat: "PDF",
         source: { fileName: file.name, pageNumber, blockIndex: order },
-        ...(pdfAnswerMarks.length ? { pdfAnswerMarks } : {}),
+        ...(answerColorMarks.length ? { answerColorMarks } : {}),
       });
       order += 1;
     };
