@@ -62,7 +62,7 @@ for (const method of ['create', 'update']) {
     assert.equal(res.code, 201);
     assert.equal(writes.length, 1);
     assert.equal(writes[0].method, method);
-    if (method === 'update') assert.deepEqual(writes[0].where, pending);
+    if (method === 'update') assert.deepEqual(writes[0].where, { ...pending, socialIdentities: { none: {} } });
     const receipt = writes[0].data.securityEvents.create;
     assert.equal(receipt.eventType, 'REGISTER');
     assert.deepEqual(receipt.details.consent, accepted);

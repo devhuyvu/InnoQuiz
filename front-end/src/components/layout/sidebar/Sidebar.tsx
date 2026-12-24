@@ -12,6 +12,7 @@ import { clearUser } from "../../../store/slices/auth.slice";
 import { useSidebar } from "./SidebarContext";
 import { useNotification } from "../../Notification";
 import logo from "../../../assets/images/logo_quiz.png";
+import { showInterfaceLink, useSiteInterface } from "../../../features/site-interface/siteInterface";
 
 const groups = [
   { title: "Khám phá", links: [
@@ -45,6 +46,10 @@ const groups = [
 ] as const;
 
 export function Sidebar() {
+  const { settings } = useSiteInterface();
+  const visibleGroups = groups.map(group => ({
+    ...group, links: group.links.filter(([path]) => showInterfaceLink(settings, path)),
+  })).filter(group => group.links.length);
   const { isMobileOpen, isCollapsed, closeMobile } = useSidebar();
   const compact = isCollapsed && !isMobileOpen;
   const user = useSelector((state: RootState) => state.auth.user);
@@ -104,7 +109,7 @@ export function Sidebar() {
               {!compact && (user.role === "ADMIN" ? "Cổng quản trị" : "Cổng giảng viên")}
             </Link>
           ) : null}
-          {groups.map(group => (
+          {visibleGroups.map(group => (
             <div key={group.title} className="space-y-0.5">
               {!compact && <p className="mb-2 px-3 text-[11px] font-bold tracking-widest text-slate-500 uppercase dark:text-slate-400">{group.title}</p>}
               {group.links.map(([to, label, Icon]) => (

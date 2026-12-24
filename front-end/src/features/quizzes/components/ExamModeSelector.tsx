@@ -86,6 +86,7 @@ export const EXAM_MODES_LIST: ExamModeOption[] = [
 
 interface ExamModeSelectorProps {
   selectedMode: ExamMode;
+  availableModes?: ExamModeOption[];
   onSelectMode: (mode: ExamMode) => void;
   onStartMode?: (mode: ExamMode) => void;
   disabled?: boolean;
@@ -93,6 +94,7 @@ interface ExamModeSelectorProps {
 
 export const ExamModeSelector: React.FC<ExamModeSelectorProps> = ({
   selectedMode,
+  availableModes = EXAM_MODES_LIST,
   onSelectMode,
   onStartMode,
   disabled = false,
@@ -100,7 +102,7 @@ export const ExamModeSelector: React.FC<ExamModeSelectorProps> = ({
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-        {EXAM_MODES_LIST.map((mode) => {
+        {availableModes.map((mode) => {
           const Icon = mode.icon;
           const isSelected = selectedMode === mode.id;
 

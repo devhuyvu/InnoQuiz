@@ -22,6 +22,7 @@ import {
 import { readDocumentFile } from "../../../utils/fileDocumentReader";
 import type { QuestionDraft } from "../../../types/quiz.types";
 import { convertDocumentBlocks, converterResultToParseResult } from "../../converter";
+import { useSiteInterface } from "../../site-interface/siteInterface";
 
 interface DocumentImportModalProps {
   isOpen: boolean;
@@ -69,6 +70,7 @@ export const DocumentImportModal: React.FC<DocumentImportModalProps> = ({
   onImport,
   existingCount,
 }) => {
+  const { settings } = useSiteInterface();
   const [activeTab, setActiveTab] = useState<"text" | "json">("text");
   const [inputText, setInputText] = useState<string>("");
   const [replaceExisting, setReplaceExisting] = useState<boolean>(false);
@@ -280,7 +282,7 @@ export const DocumentImportModal: React.FC<DocumentImportModalProps> = ({
               <p className="text-slate-600 dark:text-slate-300">
                 Hệ thống tự động đọc nội dung trực tiếp từ file <strong>PDF</strong>, tài liệu <strong>Word (.docx)</strong> hoặc văn bản Notepad (bao gồm mã <code className="font-mono bg-white/80 dark:bg-slate-800 px-1 py-0.5 rounded">TA(1,1)=...</code> từ EduQuiz). Đặt dấu <code className="bg-white/80 dark:bg-slate-800 px-1 py-0.5 rounded font-mono font-bold text-indigo-600 dark:text-indigo-300">*</code> trước đáp án đúng hoặc thêm dòng <code className="bg-white/80 dark:bg-slate-800 px-1 py-0.5 rounded font-mono font-bold text-indigo-600 dark:text-indigo-300">Đáp án: B</code> ở mỗi câu.
               </p>
-              <p className="pt-1 text-[11px] text-indigo-700 dark:text-indigo-300">
+              {settings.features.converter !== false && <p className="pt-1 text-[11px] text-indigo-700 dark:text-indigo-300">
                 👉 Cần xuất đề EduQuiz/PDF ra file Word (.docx) hoặc JSON riêng?{" "}
                 <a
                   href="/converter"
@@ -290,7 +292,7 @@ export const DocumentImportModal: React.FC<DocumentImportModalProps> = ({
                 >
                   Mở trang Công cụ Chuyển đổi đề EduQuiz ↗
                 </a>
-              </p>
+              </p>}
             </div>
           </div>
 

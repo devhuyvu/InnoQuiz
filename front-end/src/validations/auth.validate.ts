@@ -138,6 +138,7 @@ export const validateRegisterForm = (
   cohort: string,
   classId: string,
   agree: boolean,
+  passwordRequired = true,
 ): Record<string, string> => {
   const errors: Record<string, string> = {};
 
@@ -159,11 +160,13 @@ export const validateRegisterForm = (
   const emailErr = emailValidate(email);
   if (emailErr) errors.email = emailErr;
 
-  const passErr = passwordValidate(password);
-  if (passErr) errors.password = passErr;
+  if (passwordRequired) {
+    const passErr = passwordValidate(password);
+    if (passErr) errors.password = passErr;
 
-  const confirmErr = confirmPasswordValidate(confirmPassword, password);
-  if (confirmErr) errors.confirmPassword = confirmErr;
+    const confirmErr = confirmPasswordValidate(confirmPassword, password);
+    if (confirmErr) errors.confirmPassword = confirmErr;
+  }
 
   if (!agree) {
     errors.agree = "Bạn cần đồng ý với Điều khoản sử dụng!";

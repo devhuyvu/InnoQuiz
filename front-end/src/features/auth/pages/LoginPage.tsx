@@ -10,8 +10,9 @@ import { validateLoginForm } from "../../../validations/auth.validate";
 import { useNotification } from "../../../components/Notification";
 import { getProfile } from "../../../services/api/User.api";
 import logo from "../../../assets/images/logo_quiz.png";
-import illustration from "../../../assets/images/study-desk.svg";
+import HubtCampusPhoto from "../../../components/ui/HubtCampusPhoto";
 import SocialLoginButtons from "./SocialLoginButtons";
+import { InterfaceBanner } from "../../site-interface/InterfaceBanner";
 
 import { roomReturnPath } from "../../activities/roomSharing";
 
@@ -131,7 +132,7 @@ export default function LoginPage() {
           <Link to="/" className="inline-flex items-center gap-3 self-start text-xl font-extrabold">
             <img src={logo} width="40" height="40" alt="" className="rounded-xl border border-indigo-300" />Inno Quiz
           </Link>
-          <img src={illustration} width="460" height="260" className="my-5 w-full" alt="" />
+          <HubtCampusPhoto className="my-5 aspect-[8/5] w-full rounded-2xl" sizes="(min-width: 1280px) 460px, 360px" />
           <div>
             <p className="text-2xl font-bold tracking-tight">Tiếp tục ôn tập</p>
             <p className="mt-2 text-sm leading-relaxed text-indigo-100">Mở đề đã lưu, xem lại câu sai và theo dõi tiến độ học tập của bạn.</p>
@@ -203,6 +204,8 @@ export default function LoginPage() {
               </div>
             )}
 
+            <InterfaceBanner screen="login" className="mb-5" />
+            <SocialLoginButtons returnPath={roomReturnPath(loginParams.toString())} disabled={loading} />
             <form className="space-y-4" onSubmit={handleSubmit} noValidate>
               <div>
                 <label htmlFor="login-email" className="block text-sm font-semibold text-[#0F172A] dark:text-slate-200 mb-1.5">
@@ -271,7 +274,6 @@ export default function LoginPage() {
               </Button>
             </form>
 
-            <SocialLoginButtons returnPath={roomReturnPath(loginParams.toString())} disabled={loading} />
 
             <p className="text-center text-sm text-[#475569] dark:text-slate-400 mt-8">
               Chưa có tài khoản?{" "}

@@ -7,6 +7,7 @@ import { useNotification } from "../../../components/Notification";
 import type { Quiz } from "../../../types/quiz.types";
 import { getMediaUrl } from "../../../utils/media";
 import defaultCover from "../../../assets/images/khodethi.png";
+import { useSiteInterface } from "../../site-interface/siteInterface";
 import {
   Plus,
   Edit3,
@@ -29,6 +30,7 @@ import {
 type TabFilter = "ALL" | "PUBLISHED" | "DRAFT";
 
 export const MyQuizzesPage: React.FC = () => {
+  const { settings } = useSiteInterface();
   const navigate = useNavigate();
   const [quizzes, setQuizzes] = useState<Quiz[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -181,13 +183,13 @@ export const MyQuizzesPage: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-3">
-            <Link
+            {settings.features.converter !== false && <Link
               to="/converter"
               className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5 transition-all shadow-xs"
             >
               <FileText className="w-4 h-4 text-indigo-500" />
               <span>Import từ PDF / Word</span>
-            </Link>
+            </Link>}
 
             <Link
               to="/create-quiz"

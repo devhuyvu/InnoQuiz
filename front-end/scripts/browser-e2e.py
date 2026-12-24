@@ -202,19 +202,129 @@ with sync_playwright() as playwright:
         page.get_by_role("button", name=re.compile("^Thông báo")).click()
         expect(inbox.get_by_role("heading", name=broadcast_title)).to_be_visible()
         expect(inbox.get_by_role("button", name="Đánh dấu đã đọc: " + broadcast_title)).to_have_count(0)
-        inbox.get_by_role("button", name="Ẩn thông báo: " + broadcast_title).click()
-        expect(inbox.get_by_role("heading", name=broadcast_title)).to_have_count(0)
+        edited_title = broadcast_title + " đã sửa"
+        admin.get_by_role("button", name="Sửa thông báo: " + broadcast_title).click()
+        edit_dialog = admin.get_by_role("dialog", name="Sửa thông báo đã gửi")
+        edit_dialog.get_by_label("Tiêu đề sửa").fill(edited_title)
+        edit_dialog.get_by_label("Nội dung sửa").fill("Hệ thống đã hoạt động lại.")
+        edit_dialog.get_by_role("button", name="Lưu thay đổi", exact=True).click()
+        expect(edit_dialog).not_to_be_visible()
+        expect(admin.get_by_text(edited_title, exact=True)).to_be_visible()
 
-        admin.get_by_role("button", name=re.compile("^Thông báo")).click()
+        page_bell = page.get_by_role("button", name=re.compile("^Thông báo"))
+        page.keyboard.press("Escape")
+        page_bell.click()
+        expect(inbox.get_by_role("heading", name=edited_title)).to_be_visible()
+        expect(inbox.get_by_text("Hệ thống đã hoạt động lại.", exact=True)).to_be_visible()
+        expect(inbox.get_by_role("button", name="Đánh dấu đã đọc: " + edited_title)).to_have_count(0)
+        inbox.get_by_role("button", name="Ẩn thông báo: " + edited_title).click()
+        expect(inbox.get_by_role("heading", name=edited_title)).to_have_count(0)
+
+        admin_bell = admin.get_by_role("button", name=re.compile("^Thông báo"))
+        admin_bell.click()
         admin_inbox = admin.get_by_role("region", name="Danh sách thông báo")
-        expect(admin_inbox.get_by_role("button", name="Đánh dấu đã đọc: " + broadcast_title)).to_be_visible()
-        print("PASS admin broadcast, mobile recipient, persistent read and account-only dismissal")
+        expect(admin_inbox.get_by_role("button", name="Đánh dấu đã đọc: " + edited_title)).to_be_visible()
+        admin_bell.click()
+        with browser.new_context(base_url=base, viewport={"width": 390, "height": 844}) as recipient_context:
+            recipient = recipient_context.new_page()
+            recipient.goto("/login")
+            recipient.locator("#login-email").fill(ready["studentEmail"])
+            recipient.locator("#login-password").fill(ready["password"])
+            recipient.get_by_role("button", name="Đăng nhập", exact=True).click()
+            recipient.wait_for_url(lambda url: "/login" not in url)
+            recipient_bell = recipient.get_by_role("button", name=re.compile("^Thông báo"))
+            recipient_bell.click()
+            recipient_inbox = recipient.get_by_role("region", name="Danh sách thông báo")
+            recipient_item = recipient_inbox.get_by_role("heading", name=edited_title)
+            expect(recipient_item).to_be_visible()
+
+            delete_trigger = admin.get_by_role("button", name="Xóa thông báo: " + edited_title)
+            delete_trigger.click()
+            delete_dialog = admin.get_by_role("dialog", name="Xóa thông báo toàn hệ thống")
+            delete_dialog.get_by_role("button", name="Hủy", exact=True).click()
+            expect(delete_trigger).to_be_visible()
+            delete_trigger.click()
+            delete_dialog.get_by_role("button", name="Xóa thông báo", exact=True).click()
+            expect(admin.get_by_text("Đã xóa thông báo toàn hệ thống", exact=True)).to_be_visible()
+            expect(delete_trigger).to_have_count(0)
+            admin_bell.click()
+            expect(admin_inbox.get_by_role("heading", name=edited_title)).to_have_count(0)
+
+            recipient.keyboard.press("Escape")
+            recipient_bell.click()
+            expect(recipient_item).to_have_count(0)
+        print("PASS broadcast send, edit, cancel deletion and confirmed system-wide removal")
+
+        admin.goto("/admin/settings")
+        news_switch = admin.get_by_role("switch", name="Tin tức học tập", exact=True)
+        expect(news_switch).to_be_checked()
+        news_switch.click()
+        expect(news_switch).not_to_be_checked()
+        expect(news_switch).to_be_enabled()
+        admin.reload()
+        expect(news_switch).not_to_be_checked()
+
+        converter = admin.get_by_role("switch", name="Nhập PDF, Word", exact=True)
+        converter_link = admin.locator('aside a[href="/converter"]')
+        expect(converter_link).to_be_visible()
+        converter.click()
+        expect(converter_link).to_have_count(0)
+        converter.click()
+        expect(converter_link).to_be_visible()
+
+        banner_title = "Lịch ôn tập kiểm thử " + uuid4().hex[:8]
+        image = root / "front-end" / "src" / "assets" / "images" / "logo_quiz.png"
+        admin.get_by_label("Tiêu đề", exact=True).fill(banner_title)
+        admin.get_by_label("Nội dung banner", exact=True).fill("Thông báo dành cho sinh viên.")
+        admin.get_by_label("Ảnh máy tính", exact=True).set_input_files(image)
+        admin.get_by_label("Ảnh điện thoại", exact=True).set_input_files(image)
+        admin.get_by_role("switch", name="Hiển thị banner trên màn này").click()
+        admin.get_by_role("button", name="Lưu banner", exact=True).click()
+        expect(admin.get_by_text("Đã lưu banner", exact=True)).to_be_visible()
+        admin.reload()
+        expect(admin.get_by_label("Tiêu đề", exact=True)).to_have_value(banner_title)
+
+        with browser.new_context(base_url=base, viewport={"width": 390, "height": 844}) as visitor_context:
+            visitor = visitor_context.new_page()
+            visitor.goto("/")
+            banner = visitor.get_by_role("complementary", name="Banner của trang")
+            expect(banner.get_by_role("heading", name=banner_title)).to_be_visible()
+            image_element = banner.locator("img")
+            image_element.evaluate("(image) => image.decode()")
+            assert "/mobile?" in image_element.evaluate("(image) => image.currentSrc")
+            assert visitor.evaluate("document.documentElement.scrollWidth === window.innerWidth")
+            visitor.set_viewport_size({"width": 1280, "height": 900})
+            visitor.wait_for_function(
+                "document.querySelector('aside[aria-label=\"Banner của trang\"] img')?.currentSrc.includes('/desktop?')"
+            )
+            updated_title = banner_title + " đã sửa"
+            admin.get_by_label("Tiêu đề", exact=True).fill(updated_title)
+            admin.get_by_role("button", name="Lưu thay đổi", exact=True).click()
+            expect(admin.get_by_role("button", name="Lưu thay đổi", exact=True)).to_be_disabled()
+            visitor.reload()
+            expect(banner.get_by_role("heading", name=updated_title)).to_be_visible()
+            expect(visitor.locator('img[src*="hubt-campus"]')).to_have_count(0)
+
+            admin.get_by_role("switch", name="Hiển thị banner trên màn này").click()
+            admin.get_by_role("button", name="Lưu thay đổi", exact=True).click()
+            expect(admin.get_by_text("Đang ẩn.", exact=False)).to_be_visible()
+            visitor.reload()
+            expect(visitor.locator('img[src*="hubt-campus"]')).to_be_visible()
+            expect(banner).to_have_count(0)
+            visitor.goto("/news")
+            expect(visitor.get_by_role("heading", name="Tính năng tạm ẩn")).to_be_visible()
+            expect(banner).to_have_count(0)
+
+        news_switch.click()
+        expect(news_switch).to_be_checked()
+        print("PASS admin banner publication, editing, hiding and responsive fallback")
 
     assert not errors, errors
 
     if ready.get("socialFixtures"):
         social_context = browser.new_context(base_url=base, viewport={"width": 1280, "height": 900})
         social = social_context.new_page()
+        google_scenario = "google"
 
         def test_provider_callback(route):
             query = parse_qs(urlsplit(route.request.url).query)
@@ -222,7 +332,7 @@ with sync_playwright() as playwright:
             assert redirect.startswith(base + "/auth/social/")
             if urlsplit(route.request.url).hostname == "accounts.google.com":
                 assert query["client_id"] == ["quizhub-google-test.invalid"]
-                code = "google." + query["nonce"][0] + "." + query["code_challenge"][0]
+                code = google_scenario + "." + query["nonce"][0] + "." + query["code_challenge"][0]
             else:
                 assert query["client_id"] == ["123456789012345"]
                 code = "facebook-test-code"
@@ -247,6 +357,37 @@ with sync_playwright() as playwright:
             expect(social).to_have_url(re.compile(r"/pets$"))
             expect(social.get_by_role("heading", name="Nhà của những người bạn")).to_be_visible()
         print("PASS Google and Facebook callback, account linkage and safe return path with test-only providers")
+        social.locator('button[aria-label="Đăng xuất"][title="Đăng xuất"]').click()
+        social.set_viewport_size({"width": 390, "height": 844})
+        social.goto("/register")
+        signup_button = social.get_by_role("button", name="Đăng ký bằng Google", exact=True)
+        expect(signup_button).to_be_visible()
+        expect(signup_button.locator("img")).to_have_attribute("width", "18")
+        assert social.evaluate("document.documentElement.scrollWidth === window.innerWidth")
+        google_scenario = "browser"
+        signup_button.click()
+        expect(social.get_by_role("heading", name="Hoàn tất đăng ký bằng Google")).to_be_visible()
+        expect(social.get_by_text("innoquiz-qa-browser@gmail.com", exact=True)).to_be_visible()
+        expect(social.locator("input[type=password]")).to_have_count(0)
+        social.locator("#fullname").fill("Sinh viên kiểm thử")
+        social.locator("#studentCode").fill("1234567899")
+        social.get_by_role("combobox", name="Ngành đào tạo").click()
+        social.get_by_role("option", name=re.compile("Ngành kiểm thử Google")).click()
+        social.locator("#cohort").select_option(label="Khóa K30")
+        social.get_by_role("combobox", name="Mã lớp học phần").click()
+        social.get_by_role("option", name=re.compile("Lớp kiểm thử Google")).click()
+        social.locator("#accept-terms").check()
+        social.locator("#consent-account").check()
+        social.get_by_role("button", name="Tạo tài khoản sinh viên").click()
+        expect(social).to_have_url(base + "/")
+        social.set_viewport_size({"width": 1280, "height": 900})
+        social.goto("/profile")
+        expect(social.locator('button[aria-label="Đăng xuất"][title="Đăng xuất"]')).to_be_visible()
+        social.locator('button[aria-label="Đăng xuất"][title="Đăng xuất"]').click()
+        social.goto("/login")
+        social.get_by_role("button", name="Đăng nhập bằng Google", exact=True).click()
+        expect(social).to_have_url(base + "/")
+        print("PASS Google registration on mobile with no Quiz-Hub password, then Google sign-in")
         social_context.close()
 
     browser.close()

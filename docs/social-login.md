@@ -1,6 +1,8 @@
 # Đăng nhập Google và Facebook trong Quiz-Hub
 
-Quiz-Hub liên kết tài khoản đã xác minh với mã định danh do Google hoặc Facebook cấp. Người dùng đăng nhập bằng mật khẩu lần đầu, vào **Hồ sơ → Bảo mật**, chọn nhà cung cấp và nhập lại mật khẩu Quiz-Hub để liên kết. Sau đó họ có thể dùng nút **Đăng nhập bằng Google/Facebook**. Hồ sơ, vai trò, bài thi, lịch sử học và cơ chế phiên của tài khoản được giữ nguyên. Mỗi tài khoản Quiz-Hub có thể liên kết một tài khoản của mỗi nhà cung cấp. Email do nhà cung cấp trả về không dùng để ghép tài khoản hay tự đăng ký.
+Người mới chọn **Đăng ký bằng Google**, xác nhận tài khoản Google rồi điền thông tin sinh viên và đồng ý điều khoản trên Quiz-Hub. Tài khoản mới có vai trò sinh viên và dùng Google để đăng nhập. Địa chỉ Gmail hoặc Google Workspace được Google xác minh dùng ngay. Với email do bên khác quản lý, Quiz-Hub gửi thêm mã OTP trước khi kích hoạt. Người dùng có thể đặt mật khẩu Quiz-Hub sau qua mục **Quên mật khẩu**.
+
+Người đã có tài khoản Quiz-Hub đăng nhập như thường rồi vào **Hồ sơ → Bảo mật** để liên kết Google hoặc Facebook bằng mật khẩu hiện tại. Quiz-Hub không tự ghép tài khoản theo email. Hồ sơ, vai trò, bài thi, lịch sử học và cơ chế phiên của tài khoản được giữ nguyên.
 
 ## Cấu hình khi triển khai
 

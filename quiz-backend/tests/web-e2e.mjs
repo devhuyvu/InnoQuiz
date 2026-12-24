@@ -4,8 +4,9 @@ import { execFileSync } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import pg from "pg";
 import bcrypt from "bcrypt";
+import sharp from "sharp";
 import "dotenv/config";
-import { configureSocialTest, verifySocialHttp } from "./social-login-fixtures.mjs";
+import { configureSocialTest, verifyGoogleSignup, verifySocialHttp } from "./social-login-fixtures.mjs";
 
 // Real HTTP routes and PostgreSQL, isolated from all configured application data.
 const schema = `web_test_${randomUUID().replaceAll("-", "")}`;
@@ -100,10 +101,12 @@ try {
     const response = await fetch(`http://127.0.0.1:${port}/v1${path}`, {
       method,
       headers: {
-        "Content-Type": "application/json",
+        ...(body instanceof FormData ? {} : { "Content-Type": "application/json" }),
+        // Keep the API runner's request budget separate from the browser on loopback.
+        "X-Forwarded-For": "192.0.2.10",
         ...(role ? { Authorization: `Bearer ${tokens[role]}` } : {}),
       },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined || body instanceof FormData ? body : JSON.stringify(body),
     });
     const result = response.status === 204 ? {} : await response.json();
     const allowedStatuses = Array.isArray(status) ? status : [status];
@@ -125,9 +128,59 @@ try {
     });
     tokens[role] = result.userInfo.accessToken;
   }
+  await check("admins publish per-screen banners and toggle UI features with isolated image storage", async () => {
+    const publicPath = "/site-interface";
+    const adminPath = "/admin/site-interface";
+    const bannerPath = adminPath + "/banners/profile";
+    const featurePath = adminPath + "/features/pets";
+    assert.equal((await request(publicPath)).features.pets, true);
+    await request(adminPath, { status: 401 });
+    await request(featurePath, { role: "STUDENT", method: "PATCH", status: 403, body: { enabled: false } });
+    await request(featurePath, { role: "ADMIN", method: "PATCH", status: 400, body: { enabled: "false" } });
+    assert.equal((await request(featurePath, { role: "ADMIN", method: "PATCH", body: { enabled: false } })).enabled, false);
+    assert.equal((await request(publicPath)).features.pets, false);
+    await request("/admin/security/settings", { role: "ADMIN", method: "PATCH", status: 400, body: { "SITE_INTERFACE:feature:pets": "true" } });
+    assert.equal((await request("/admin/security/settings", { role: "ADMIN" }))["SITE_INTERFACE:feature:pets"], undefined);
+    await request(featurePath, { role: "ADMIN", method: "PATCH", body: { enabled: true } });
+
+    const draft = { title: "Lịch ôn tập", description: "Thời gian cập nhật của khoa", alt: "Hình minh họa lịch ôn tập",
+      action: "Mở kho đề", href: "/quiz", enabled: true, revision: "", removeImages: [] };
+    const image = await sharp({ create: { width: 10, height: 8, channels: 3, background: "#4f46e5" } }).png().toBuffer();
+    const form = (values = draft, files = {}) => {
+      const multipart = new FormData();
+      multipart.append("settings", JSON.stringify(values));
+      for (const [slot, buffer] of Object.entries(files)) {
+        multipart.append(slot, new Blob([buffer], { type: "image/png" }), slot + ".png");
+      }
+      return multipart;
+    };
+    await request(bannerPath, { role: "TEACHER", method: "PUT", body: form(), status: 403 });
+    await request(bannerPath, { role: "ADMIN", method: "PUT", body: form({ ...draft, href: "//bad.example" }), status: 400 });
+    await request(bannerPath, { role: "ADMIN", method: "PUT", body: form(draft, { desktop: Buffer.from("not an image") }), status: 400 });
+    const published = await request(bannerPath, { role: "ADMIN", method: "PUT", body: form(draft, { desktop: image, mobile: image }) });
+    assert.deepEqual(published.images, { desktop: true, mobile: true });
+    const publicConfig = await request(publicPath);
+    assert.equal(publicConfig.banners.profile.title, draft.title);
+    assert.equal(publicConfig.banners.home, undefined);
+    assert.ok(!Object.hasOwn(publicConfig.banners.profile, "base64"));
+    const imageUrl = `http://127.0.0.1:${port}/v1${publicPath}/banners/profile/images/mobile?revision=${published.revision}`;
+    const file = await fetch(imageUrl);
+    assert.equal(file.status, 200);
+    assert.equal(file.headers.get("content-type"), "image/webp");
+    assert.equal((await sharp(Buffer.from(await file.arrayBuffer())).metadata()).format, "webp");
+    await request(bannerPath, { role: "ADMIN", method: "PUT", body: form(), status: 409 });
+    const next = await request(bannerPath, { role: "ADMIN", method: "PUT",
+      body: form({ ...draft, revision: published.revision, enabled: false, removeImages: ["mobile"] }) });
+    assert.deepEqual(next.images, { desktop: true, mobile: false });
+    assert.equal((await request(publicPath)).banners.profile, undefined);
+    assert.equal((await request(adminPath, { role: "ADMIN" })).banners.profile.enabled, false);
+    assert.equal((await fetch(imageUrl)).status, 404);
+  });
   if (useSocialFixtures) {
     await check("Google and Facebook require account linkage, consume the attempt once and reuse account sessions", () =>
       verifySocialHttp({ request, password, student: users.STUDENT, db, tokens }));
+    await check("Google signup creates a consented student and verifies non-Google mailboxes by OTP", () =>
+      verifyGoogleSignup({ request, db, tokens, deliveries }));
   } else {
     await check("social login stays disabled without provider configuration", async () => {
       assert.deepEqual((await request("/auth/social/providers")).providers, []);
@@ -181,7 +234,8 @@ try {
     assert.equal((await request("/teacher/students", { role: "TEACHER" })).total, 0);
   });
   const announcement = { id: randomUUID(), title: "E2E system bulletin", message: "Thông báo bảo trì\nHệ thống mở lại lúc 8 giờ." };
-  await check("system broadcast is admin-only and account receipt changes stay private", async () => {
+  const remainingAnnouncement = { ...announcement, id: randomUUID(), title: "E2E ongoing bulletin" };
+  await check("system broadcasts can be edited and deleted only by admins, with receipts kept private", async () => {
     const path = "/notifications/broadcasts";
     const publish = (role, status, body = announcement) => request(path, { method: "POST", role, body, status });
     await request("/notifications", { status: 401 });
@@ -224,6 +278,42 @@ try {
     ]);
     assert.equal((await inbox("ADMIN")).length, 0);
     assert.equal((await request(path, { role: "ADMIN" }))[0].id, sent.id);
+
+    const target = path + "/" + sent.id;
+    const correction = { title: "Thông báo đã sửa", message: "Nội dung cập nhật.", previousTitle: sent.title, previousMessage: sent.message };
+    const edit = (role, status, body = correction) => request(target, { method: "PATCH", role, body, status });
+    const remove = (role, status) => request(target, { method: "DELETE", role, status });
+    await edit(undefined, 401);
+    await edit("TEACHER", 403);
+    await remove("STUDENT", 403);
+    await edit("ADMIN", 400, { ...correction, message: "  " });
+    const edited = await edit("ADMIN", 200);
+    assert.deepEqual(edited, { ...sent, title: correction.title, message: correction.message });
+    assert.deepEqual(await edit("ADMIN", 200), edited);
+    await edit("ADMIN", 409, { ...correction, title: "Bản cũ ghi đè" });
+    assert.equal((await inbox("TEACHER"))[0].title, correction.title);
+    assert.equal((await inbox("STUDENT")).length, 0);
+    assert.equal(await db.adminAuditLog.count({ where: { targetId: sent.id, action: "EDIT_SYSTEM_NOTIFICATION" } }), 1);
+
+    const newer = Array.from({ length: 30 }, (_, index) => ({
+      id: randomUUID(), title: "Phân trang " + index, message: "Nội dung", createdBy: users.ADMIN.id,
+      createdAt: new Date(Date.parse(sent.createdAt) + 1000 * (index + 1)),
+    }));
+    await db.systemNotification.createMany({ data: newer });
+    assert.equal((await request(path, { role: "ADMIN" })).length, 30);
+    assert.deepEqual(await request(path + "?page=2", { role: "ADMIN" }), [edited]);
+    await request(path + "?page=0", { role: "ADMIN", status: 400 });
+    await db.systemNotification.deleteMany({ where: { id: { in: newer.map((item) => item.id) } } });
+
+    await Promise.all([remove("ADMIN", 204), remove("ADMIN", 204)]);
+    assert.equal(await db.adminAuditLog.count({ where: { targetId: sent.id, action: "DELETE_SYSTEM_NOTIFICATION" } }), 1);
+    assert.equal(await db.systemNotificationReceipt.count({ where: { notificationId: sent.id } }), 0);
+    await edit("ADMIN", 404);
+    await publish("ADMIN", 409);
+    await receipt("TEACHER", "read", [sent.id], 404);
+    assert.deepEqual(await inbox("TEACHER"), []);
+    assert.deepEqual(await request(path, { role: "ADMIN" }), []);
+    await publish("ADMIN", 201, remainingAnnouncement);
   });
   await check("registration records each explicit choice and verifies the email", async () => {
     const major = await db.major.findUniqueOrThrow({ where: { code: "E2E-CS" } });
@@ -247,7 +337,7 @@ try {
     await request("/auth/verify-email", { method: "POST", body: { email: form.email, otp } });
     const login = await request("/auth/login", { method: "POST", body: { email: form.email, password } });
     tokens.NEW_STUDENT = login.userInfo.accessToken;
-    assert.equal((await request("/notifications", { role: "NEW_STUDENT" }))[0].id, announcement.id);
+    assert.deepEqual((await request("/notifications", { role: "NEW_STUDENT" })).map((item) => item.id), [remainingAnnouncement.id]);
   });
   await check(
     "favorites persist and repeated saves remain unique",

@@ -4,6 +4,9 @@ import { createServer } from 'vite';
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
 const stored = new Map([['user', JSON.stringify({ id: 'old', role: 'ADMIN' })]]);
 const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+const windowDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'window');
+const location = { pathname: '/', href: '/' };
+Object.defineProperty(globalThis, 'window', { configurable: true, value: { location } });
 Object.defineProperty(globalThis, 'localStorage', {
   configurable: true,
   value: {
@@ -14,7 +17,8 @@ Object.defineProperty(globalThis, 'localStorage', {
 });
 
 try {
-  const { default: auth, clearUser } = await server.ssrLoadModule('/src/store/slices/auth.slice.ts');
+  const { default: auth, clearUser, setUser } = await server.ssrLoadModule('/src/store/slices/auth.slice.ts');
+  const { store } = await server.ssrLoadModule('/src/store/index.ts');
   const { publicApi, privateApi } = await server.ssrLoadModule('/src/utils/axiosInstance.ts');
   assert.equal(auth(undefined, { type: 'init' }).user, null, 'a cached role without a token is anonymous');
 
@@ -49,9 +53,39 @@ try {
   await assert.rejects(privateApi.get('/auth/me'), { code: 'ERR_CANCELED' });
   assert.equal(stored.get('accessToken'), 'other-account');
   assert.equal(stored.get('refreshToken'), 'other-refresh');
+
+  const user = { id: 'test-home', name: 'Test student', role: 'STUDENT', email: 'student@example.invalid' };
+  stored.set('accessToken', 'old');
+  stored.set('refreshToken', 'home-refresh');
+  store.dispatch(setUser(user));
+  publicApi.defaults.adapter = async (config) => {
+    assert.equal(config.timeout, 10000);
+    throw Object.assign(new Error('unavailable'), { config, isAxiosError: true, response: { status: 503 } });
+  };
+  await assert.rejects(privateApi.get('/auth/me'), /unavailable/);
+  assert.equal(store.getState().auth.user.id, user.id);
+  assert.equal(stored.get('refreshToken'), 'home-refresh');
+  assert.equal(location.href, '/');
+
+  publicApi.defaults.adapter = async (config) => {
+    throw Object.assign(new Error('revoked'), { config, isAxiosError: true, response: { status: 401 } });
+  };
+  await assert.rejects(privateApi.get('/auth/me'), /revoked/);
+  assert.equal(store.getState().auth.user, null);
+  assert.equal(stored.size, 0);
+  assert.equal(location.href, '/');
+
+  location.pathname = '/profile';
+  stored.set('accessToken', 'old');
+  store.dispatch(setUser(user));
+  await assert.rejects(privateApi.get('/auth/me'), /expired/);
+  assert.equal(location.href, '/login');
+  assert.equal(store.getState().auth.user, null);
   console.log('Cached roles, token refresh, logout and account changes passed.');
 } finally {
   if (descriptor) Object.defineProperty(globalThis, 'localStorage', descriptor);
   else delete globalThis.localStorage;
+  if (windowDescriptor) Object.defineProperty(globalThis, 'window', windowDescriptor);
+  else delete globalThis.window;
   await server.close();
 }

@@ -3,6 +3,7 @@ import { prisma } from "../config/DB.js";
 import { env } from "../utils/constants.js";
 import ApiError from "../utils/ApiError.js";
 import { StatusCodes } from "http-status-codes";
+import { siteInterfacePrefix } from "../domain/site-interface.js";
 
 const HMAC_SECRET = env.SECRETKEY_ACCESSTOKEN || "inno_quiz_security_hmac_secret";
 
@@ -659,6 +660,7 @@ export const unblockIdentifier = async (id, { adminUser, reason }) => {
  */
 export const getSecuritySettings = async () => {
   const settings = await prisma.securitySetting.findMany({
+    where: { NOT: { key: { startsWith: siteInterfacePrefix } } },
     orderBy: { category: "asc" },
   });
 
@@ -689,6 +691,9 @@ export const getSecuritySettings = async () => {
  */
 export const updateSecuritySettings = async (settingsObject, adminUser) => {
   const entries = Object.entries(settingsObject);
+  if (entries.some(([key]) => key.startsWith(siteInterfacePrefix))) {
+    throw new ApiError(400, "Cấu hình giao diện phải được cập nhật từ mục Cài đặt giao diện.");
+  }
 
   for (const [key, val] of entries) {
     await prisma.securitySetting.upsert({

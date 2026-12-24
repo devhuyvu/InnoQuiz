@@ -8,7 +8,7 @@ import { otpService } from "./otp.service.js";
 import { sessionService } from "./session.service.js";
 import { profileService } from "./profile.service.js";
 import { extractClientIp, hashIp, recordSecurityEvent } from "./security.service.js";
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { validateRefreshSession, validateSessionUser } from './sessionValidation.service.js';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -25,7 +25,7 @@ const register = async ({
   classId,
   consent,
   req,
-}) => {
+}, googleIdentity = null) => {
   if (
     consent?.version !== REGISTRATION_NOTICE_VERSION ||
     consent.terms !== true ||
@@ -39,8 +39,9 @@ const register = async ({
     );
   }
 
-  const resolvedName = (fullName || name || "").trim();
-  if (!resolvedName) {
+  const suppliedName = fullName || name;
+  const resolvedName = typeof suppliedName === "string" ? suppliedName.trim() : "";
+  if (!resolvedName || resolvedName.length > 150) {
     throw new ApiError(
       StatusCodes.BAD_REQUEST,
       "Họ và tên không hợp lệ hoặc bị thiếu!",
@@ -55,7 +56,7 @@ const register = async ({
       ? String(studentCode).trim()
       : "";
 
-  if (!cleanStudentCode) {
+  if (!cleanStudentCode || cleanStudentCode.length > 40) {
     throw new ApiError(
       StatusCodes.BAD_REQUEST,
       "Vui lòng nhập mã sinh viên.",
@@ -75,7 +76,7 @@ const register = async ({
   }
 
   // 3. Mật khẩu tối thiểu 6 ký tự
-  if (!password || typeof password !== "string" || password.length < 6) {
+  if (!googleIdentity && (!password || typeof password !== "string" || password.length < 6)) {
     throw new ApiError(
       StatusCodes.BAD_REQUEST,
       "Mật khẩu phải có ít nhất 6 ký tự!",
@@ -166,14 +167,18 @@ const register = async ({
     }
   }
 
-  const hashPassword = await bcrypt.hash(password, 10);
+  if (googleIdentity && existingUser) {
+    throw new ApiError(409, "Email Google này đã có tài khoản Quiz-Hub. Hãy đăng nhập rồi liên kết Google trong mục Bảo mật.", [], "EMAIL_ALREADY_REGISTERED");
+  }
+  // A generated password satisfies older clients' data model and cannot be used to sign in.
+  const hashPassword = await bcrypt.hash(googleIdentity ? randomBytes(32).toString("base64url") : password, 10);
   // Ghi cùng giao dịch với tài khoản để lỗi lưu xác nhận không bị bỏ qua như log thông thường.
   const securityEvents = {
     create: {
       eventType: "REGISTER",
       ipAddress: "[REDACTED]",
       ipHash: hashIp(extractClientIp(req)),
-      endpoint: "/auth/register",
+      endpoint: googleIdentity ? "/auth/social/google/signup/complete" : "/auth/register",
       httpMethod: "POST",
       details: {
         purpose: "STUDENT_ACCOUNT",
@@ -181,7 +186,7 @@ const register = async ({
       },
     },
   };
-  let targetUserId;
+  let targetUser;
 
   if (existingUser) {
     if (existingUser.emailVerified || existingUser.status !== "ACTIVE" ||
@@ -194,9 +199,9 @@ const register = async ({
       );
     }
 
-    // Nếu tài khoản chưa xác minh email (pending user) -> cập nhật thông tin và cấp lại OTP mới
+    // A Google signup awaiting OTP already has a sign-in identity and cannot be reclaimed by password registration.
     const updatedUser = await prisma.user.update({
-      where: { id: existingUser.id, role: existingUser.role, status: "ACTIVE", emailVerified: false },
+      where: { id: existingUser.id, role: existingUser.role, status: "ACTIVE", emailVerified: false, socialIdentities: { none: {} } },
       data: {
         name: resolvedName,
         studentCode: cleanStudentCode,
@@ -212,10 +217,9 @@ const register = async ({
       }
       throw error;
     });
-    targetUserId = updatedUser.id;
+    targetUser = updatedUser;
   } else {
-    // Tạo mới tài khoản STUDENT ở trạng thái chưa kích hoạt (emailVerified: false)
-    const newUser = await prisma.user.create({
+    targetUser = await prisma.user.create({
       data: {
         email: cleanEmail,
         password: hashPassword,
@@ -225,19 +229,29 @@ const register = async ({
         classId: validClassId,
         avatar: "",
         role: "STUDENT",
-        emailVerified: false,
+        emailVerified: googleIdentity?.googleHostsEmail === true,
+        ...(googleIdentity && { socialIdentities: { create: { provider: "GOOGLE", subject: googleIdentity.subject } } }),
         securityEvents,
       },
+      ...(googleIdentity && { include: authAccountDetails }),
+    }).catch(error => {
+      if (googleIdentity && error?.code === "P2002") {
+        throw new ApiError(409, "Email, tài khoản Google hoặc mã sinh viên đã được sử dụng. Hãy đăng nhập hoặc liên hệ hỗ trợ.", [], "REGISTRATION_ALREADY_EXISTS");
+      }
+      throw error;
     });
-    targetUserId = newUser.id;
+  }
+
+  if (googleIdentity && targetUser.emailVerified) {
+    return { userInfo: await issueLoginSession(targetUser, req) };
   }
 
   // Tạo và gửi OTP 6 số qua email
-  await otpService.createVerificationOtp(targetUserId, cleanEmail, resolvedName);
+  await otpService.createVerificationOtp(targetUser.id, cleanEmail, resolvedName);
 
   recordSecurityEvent({
     req,
-    userId: targetUserId,
+    userId: targetUser.id,
     userEmail: cleanEmail,
     eventType: "OTP_SENT",
   });

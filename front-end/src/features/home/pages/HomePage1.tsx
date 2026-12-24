@@ -1,19 +1,27 @@
 import { useState } from "react";
 import { ArrowDown, ArrowRight, Search, Timer } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
-import illustration from "../../../assets/images/inno-study-owl.webp";
+import HubtCampusPhoto from "../../../components/ui/HubtCampusPhoto";
 import { QuizFilter } from "../../quizzes/components/QuizFilter";
 import { useQuizFilterOptions } from "../../quizzes/hooks/useQuizList";
+import { InterfaceBanner } from "../../site-interface/InterfaceBanner";
+import { useSiteInterface } from "../../site-interface/siteInterface";
 
 export default function StudyBanner() {
   const navigate = useNavigate();
+  const { settings } = useSiteInterface();
   const [category, setCategory] = useState("");
   const [major, setMajor] = useState("");
   const { categories, majors, filtersLoading, filtersError, retryFilters } = useQuizFilterOptions();
 
   return (
     <section aria-labelledby="home-study-title" className="space-y-4 sm:space-y-5">
-      <div className="relative isolate grid overflow-hidden rounded-[1.6rem] border border-[#3a2850] bg-[#281a39] text-[#fff9f3] sm:grid-cols-[1.03fr_0.97fr] sm:rounded-[2rem]">
+      {settings.banners.home?.enabled ? (
+        <>
+          <h1 id="home-study-title" className="sr-only">Trang chủ Inno Quiz</h1>
+          <InterfaceBanner screen="home" />
+        </>
+      ) : <div className="relative isolate grid overflow-hidden rounded-[1.6rem] border border-[#3a2850] bg-[#281a39] text-[#fff9f3] sm:grid-cols-[1.03fr_0.97fr] sm:rounded-[2rem]">
         <div className="relative z-10 flex min-w-0 flex-col items-start justify-center px-5 pt-7 pb-3 sm:px-8 sm:py-9 xl:px-11 xl:py-11">
           <p className="mb-2.5 text-sm font-semibold text-[#bde7d6]">Dành cho sinh viên HUBT</p>
           <h1 id="home-study-title" className="max-w-[13ch] text-balance text-[2.1rem] leading-[1.06] font-extrabold tracking-[-0.045em] text-[#fff9f3] md:text-[2.75rem] xl:text-[3.55rem]">
@@ -26,20 +34,17 @@ export default function StudyBanner() {
             <a href="#tra-cuu-de" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#bcebd6] px-3.5 text-sm font-extrabold text-[#182b26] hover:bg-[#d1f7e6] focus-visible:outline-[#bcebd6] sm:px-4">
               Tìm đề để ôn <ArrowDown size={16} aria-hidden />
             </a>
-            <Link to="/mock-exam" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#8a729e] px-3.5 text-sm font-bold text-[#fff9f3] hover:bg-white/10 focus-visible:outline-[#bcebd6] sm:px-4">
+            {settings.features.mockExam !== false && <Link to="/mock-exam" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#8a729e] px-3.5 text-sm font-bold text-[#fff9f3] hover:bg-white/10 focus-visible:outline-[#bcebd6] sm:px-4">
               <Timer size={16} aria-hidden /> Thi thử
-            </Link>
+            </Link>}
           </div>
         </div>
-        <div className="relative min-h-[10.5rem] overflow-hidden after:pointer-events-none after:absolute after:inset-0 after:bg-[linear-gradient(180deg,#281a39_0%,transparent_26%)] sm:min-h-[19rem] sm:after:bg-[linear-gradient(90deg,#281a39_0%,transparent_24%)]">
-          <img
-            src={illustration}
-            alt=""
-            fetchPriority="high"
-            className="absolute inset-0 size-full object-cover object-[center_48%]"
-          />
-        </div>
-      </div>
+        <HubtCampusPhoto
+          className="min-h-48 sm:min-h-[19rem]"
+          sizes="(min-width: 1280px) 560px, (min-width: 640px) 46vw, calc(100vw - 32px)"
+          priority
+        />
+      </div>}
 
       <form
         id="tra-cuu-de"

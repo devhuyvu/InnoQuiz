@@ -2,9 +2,11 @@ import React from "react";
 import { NavLink } from "react-router-dom";
 import { Flame, BookOpen, Plus, Target, Menu } from "lucide-react";
 import { useSidebar } from "./SidebarContext";
+import { useSiteInterface } from "../../../features/site-interface/siteInterface";
 
 export const MobileBottomNav: React.FC = () => {
   const { toggleMobile, isMobileOpen } = useSidebar();
+  const { settings } = useSiteInterface();
 
   const navItemClass = ({ isActive }: { isActive: boolean }) =>
     `flex flex-col items-center justify-center gap-1 min-w-[56px] min-h-[48px] py-1 text-[11px] font-bold transition-all active:opacity-80 ${
@@ -53,14 +55,14 @@ export const MobileBottomNav: React.FC = () => {
       </NavLink>
 
       {/* 4. Ôn tập */}
-      <NavLink to="/practice" className={navItemClass}>
+      {settings.features.practice !== false && <NavLink to="/practice" className={navItemClass}>
         {({ isActive }) => (
           <>
             <Target className={`w-5 h-5 ${isActive ? "text-[#4F46E5] dark:text-[#818CF8]" : ""}`} />
             <span>Ôn tập</span>
           </>
         )}
-      </NavLink>
+      </NavLink>}
 
       {/* 5. Nút mở toàn bộ Menu Drawer */}
       <button
