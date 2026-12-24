@@ -10,6 +10,7 @@ import { QuizFilter } from "../components/QuizFilter";
 import { QuizCard } from "../components/QuizCard";
 import { QuizPagination } from "../components/QuizPagination";
 import { QuizCardSkeleton } from "../components/QuizCardSkeleton";
+import { useSiteInterface } from "../../site-interface/siteInterface";
 
 const tabs = [
   { id: "overview", label: "Đề thi", icon: LayoutGrid },
@@ -82,7 +83,9 @@ export function QuizListPage() {
   const { pathname } = useLocation();
   const [params, setParams] = useSearchParams();
   const user = useSelector((state: RootState) => state.auth.user);
-  const active = tabs.find(tab => tab.id === params.get("tab")) ?? tabs[0];
+  const { settings } = useSiteInterface();
+  const visibleTabs = tabs.filter(tab => tab.id === "overview" || settings.features[tab.kind] !== false);
+  const active = visibleTabs.find(tab => tab.id === params.get("tab")) ?? tabs[0];
   const [title, hint] = headings[pathname] ?? headings["/quiz"];
   return (
     <DashboardLayout>
@@ -94,10 +97,10 @@ export function QuizListPage() {
               <p className="text-[1.75rem] leading-tight font-extrabold tracking-tight sm:text-[2.35rem]">{title}</p>}
             <p className="mt-2 max-w-lg text-sm leading-6 text-[#e1d5ea]">{hint}</p>
           </div>
-          <Link to="/converter" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#8a729e] px-3.5 text-sm font-bold text-[#fff9f3] hover:bg-white/10"><FileInput size={17} aria-hidden />Nhập PDF, Word<ArrowRight size={16} aria-hidden /></Link>
+          {settings.features.converter !== false && <Link to="/converter" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#8a729e] px-3.5 text-sm font-bold text-[#fff9f3] hover:bg-white/10"><FileInput size={17} aria-hidden />Nhập PDF, Word<ArrowRight size={16} aria-hidden /></Link>}
         </div>
         <nav aria-label="Nội dung học tập" className="grid grid-cols-2 gap-1 rounded-2xl border border-[#e6dff0] bg-[#f4eff8] p-1.5 sm:flex sm:flex-wrap sm:gap-2 dark:border-[#3b2f4e] dark:bg-[#1d1728]">
-          {tabs.map(({ id, label, icon: Icon }) => (
+          {visibleTabs.map(({ id, label, icon: Icon }) => (
             <button key={id} type="button" aria-pressed={active.id === id}
               className="flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border border-transparent px-2 text-sm font-semibold text-slate-700 hover:bg-white/80 aria-pressed:border-[#e3d5ef] aria-pressed:bg-white aria-pressed:font-extrabold aria-pressed:text-violet-800 dark:text-slate-200 dark:hover:bg-[#2e233c] dark:aria-pressed:border-[#4a3861] dark:aria-pressed:bg-[#30233e] dark:aria-pressed:text-violet-200 sm:px-4"
               onClick={() => {

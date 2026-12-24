@@ -120,15 +120,16 @@ export interface DocumentBlock {
   mediaAssetId?: string;
   tableData?: string[][];
   style?: TextStyle;
-  pdfAnswerMarks?: PdfAnswerMark[];
+  answerColorMarks?: AnswerColorMark[];
   source?: SourceLocation;
   children?: DocumentBlock[];
 }
 
-export interface PdfAnswerMark {
+export interface AnswerColorMark {
   lineIndex: number;
   label: string;
-  color: "yellow" | "red";
+  type: "PDF_COLOR" | "DOCX_FONT_COLOR" | "DOCX_HIGHLIGHT";
+  description: string;
 }
 
 export type ContentSegmentType = "TEXT" | "CODE" | "IMAGE" | "MATH";
@@ -147,6 +148,7 @@ export interface ContentSegment {
 export type EvidenceType =
   | "STAR_PREFIX"
   | "PDF_COLOR"
+  | "DOCX_FONT_COLOR"
   | "DOCX_HIGHLIGHT"
   | "DOCX_BOLD"
   | "JSON_FIELD"

@@ -33,13 +33,13 @@ export function getSocialConfig(provider, env = process.env) {
   return { provider, clientId, secret, redirect, origin: url.origin, graphVersion };
 }
 
-export function socialAuthorizationUrl(config, state, proof) {
+export function socialAuthorizationUrl(config, state, proof, registration = false) {
   const { provider, clientId, redirect, graphVersion } = config;
   const authorize = provider === "google" ? google.authorize : "https://www.facebook.com/" + graphVersion + "/dialog/oauth";
   const url = new URL(authorize);
   const params = { client_id: clientId, redirect_uri: redirect, response_type: "code", state };
   if (provider === "google") {
-    Object.assign(params, { scope: "openid", nonce: proof.nonce, code_challenge: proof.challenge, code_challenge_method: "S256", prompt: "select_account" });
+    Object.assign(params, { scope: registration ? "openid email" : "openid", nonce: proof.nonce, code_challenge: proof.challenge, code_challenge_method: "S256", prompt: "select_account" });
   } else {
     params.scope = "public_profile";
   }
@@ -59,7 +59,7 @@ async function providerJson(url, options) {
   }
 }
 
-async function googleSubject(config, code, attempt) {
+async function googleIdentity(config, code, attempt) {
   const token = await providerJson(google.token, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -87,7 +87,16 @@ async function googleSubject(config, code, attempt) {
       || claim.nonce !== attempt.nonce
       || (claim.azp !== undefined && claim.azp !== config.clientId)
       || (Array.isArray(claim.aud) && claim.aud.length > 1 && claim.azp !== config.clientId)) throw providerError();
-  return claim.sub;
+  const email = typeof claim.email === "string" && claim.email.length <= 254 ? claim.email.trim().toLowerCase() : null;
+  const domain = email?.split("@")[1];
+  const emailVerified = claim.email_verified === true;
+  return {
+    subject: claim.sub,
+    email,
+    emailVerified,
+    googleHostsEmail: emailVerified && (domain === "gmail.com" ||
+      (typeof claim.hd === "string" && claim.hd.toLowerCase() === domain)),
+  };
 }
 
 async function facebookSubject(config, code) {
@@ -107,10 +116,10 @@ async function facebookSubject(config, code) {
   return data.user_id;
 }
 
-export async function verifySocialSubject(config, code, attempt) {
-  const subject = config.provider === "google"
-    ? await googleSubject(config, code, attempt)
-    : await facebookSubject(config, code);
-  if (typeof subject !== "string" || !subject || subject.length > 255) throw providerError();
-  return subject;
+export async function verifySocialIdentity(config, code, attempt) {
+  const identity = config.provider === "google"
+    ? await googleIdentity(config, code, attempt)
+    : { subject: await facebookSubject(config, code) };
+  if (typeof identity.subject !== "string" || !identity.subject || identity.subject.length > 255) throw providerError();
+  return identity;
 }

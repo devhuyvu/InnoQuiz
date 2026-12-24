@@ -6,7 +6,7 @@ import { attemptApi } from "../../../services/api/Attempt.api";
 import { useNotification } from "../../../components/Notification";
 import type { Quiz } from "../../../types/quiz.types";
 import type { ExamMode, ExamConfig } from "../../../types/attempt.types";
-import { ExamModeSelector } from "../components/ExamModeSelector";
+import { EXAM_MODES_LIST, ExamModeSelector } from "../components/ExamModeSelector";
 import { ExamConfigModal } from "../components/ExamConfigModal";
 import QuestionContentRenderer from "../../../components/common/QuestionContentRenderer";
 import {
@@ -19,12 +19,20 @@ import {
 import { LazyImage } from "../../../components/ui/LazyImage";
 import { getMediaUrl } from "../../../utils/media";
 import defaultCover from "../../../assets/images/khodethi.png";
+import { useSiteInterface } from "../../site-interface/siteInterface";
 
 const QuizDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
+  const { settings } = useSiteInterface();
+  const disabledModes: ExamMode[] = [];
+  if (settings.features.practice === false) disabledModes.push("PRACTICE");
+  if (settings.features.mockExam === false) disabledModes.push("MOCK_EXAM");
+  if (settings.features.flashcards === false) disabledModes.push("FLASHCARD");
+  if (settings.features.assignments === false) disabledModes.push("ASSIGNMENT");
+  const availableModes = EXAM_MODES_LIST.filter(mode => !disabledModes.includes(mode.id));
 
   const initialMode =
     (searchParams.get("mode") as ExamMode) ||
@@ -35,7 +43,8 @@ const QuizDetailPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
-  const [selectedMode, setSelectedMode] = useState<ExamMode>(initialMode);
+  const [preferredMode, setSelectedMode] = useState<ExamMode>(initialMode);
+  const selectedMode = availableModes.some(mode => mode.id === preferredMode) ? preferredMode : (availableModes[0]?.id ?? "TEST");
   const [isConfigModalOpen, setIsConfigModalOpen] = useState(false);
   const { showError } = useNotification();
 
@@ -72,6 +81,7 @@ const QuizDetailPage: React.FC = () => {
   }, [id]);
 
   const handleStartSession = async (mode: ExamMode = selectedMode, customConfig?: Partial<ExamConfig>) => {
+    if (disabledModes.includes(mode)) return;
     if (!isLoggedIn) {
       navigate("/login");
       return;
@@ -312,13 +322,14 @@ const QuizDetailPage: React.FC = () => {
                 Chọn hình thức học & thi
               </h2>
               <p className="text-xs text-[#64748B] dark:text-slate-400 mt-0.5">
-                Cùng một bộ câu hỏi có thể được sử dụng linh hoạt cho 5 mục đích học tập khác nhau.
+                Chọn một hình thức để sử dụng bộ câu hỏi này.
               </p>
             </div>
           </div>
 
           <ExamModeSelector
             selectedMode={selectedMode}
+            availableModes={availableModes}
             onSelectMode={(mode) => setSelectedMode(mode)}
             onStartMode={(mode) => {
               setSelectedMode(mode);

@@ -1,13 +1,41 @@
 import { privateApi, publicApi } from "../../utils/axiosInstance";
 import type { User } from "../../types/auth.interface";
+import type { RegisterPayload } from "./Auth.api";
 import { roomReturnPath } from "../../features/activities/roomSharing";
 
 export type SocialProvider = "google" | "facebook";
 export const socialNames: Record<SocialProvider, string> = { google: "Google", facebook: "Facebook" };
-type SocialFlow = { provider: SocialProvider; intent: "login" | "link"; browserProof: string; returnPath?: string | null };
+type SocialFlow = { provider: SocialProvider; intent: "login" | "link" | "signup"; browserProof: string; returnPath?: string | null };
+type StartOptions = { intent: "login"; returnPath: string | null } | { intent: "link"; password: string } | { intent: "signup" };
 type SocialLinkState = { providers: SocialProvider[]; linked: SocialProvider[] };
 type SocialLogin = User & { accessToken: string; refreshToken: string };
+type SocialLoginResult = { userInfo: SocialLogin } | { email: string; requiresVerification: true };
+type SignupProof = { email: string; registrationToken: string; browserProof: string; expiresAt: number };
 const flowKey = "inno-social-flow";
+const signupKey = "inno-google-signup";
+
+export function getGoogleSignup(): SignupProof | null {
+  const raw = sessionStorage.getItem(signupKey);
+  if (raw) {
+    try {
+      const signup: SignupProof = JSON.parse(raw);
+      if (signup.expiresAt > Date.now() && signup.email && signup.registrationToken && signup.browserProof) return signup;
+    } catch {
+      // A stale tab can start from the Google button again.
+    }
+    sessionStorage.removeItem(signupKey);
+  }
+  return null;
+}
+
+export function clearGoogleSignup() {
+  sessionStorage.removeItem(signupKey);
+}
+
+export function readSocialSession({ accessToken, refreshToken, ...user }: SocialLogin) {
+  if (!user.id || !accessToken || !refreshToken) throw new Error("Không tạo được phiên đăng nhập Quiz-Hub.");
+  return { user, accessToken, refreshToken };
+}
 
 export const socialAuthApi = {
   async providers(signal: AbortSignal) {
@@ -18,13 +46,13 @@ export const socialAuthApi = {
     const { data } = await privateApi.get<SocialLinkState>("/auth/social/links", { signal });
     return data;
   },
-  async start(provider: SocialProvider, options: { intent: "login"; returnPath: string | null } | { intent: "link"; password: string }) {
+  async start(provider: SocialProvider, options: StartOptions) {
     const bytes = crypto.getRandomValues(new Uint8Array(32));
     const browserProof = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
     const path = "/auth/social/" + provider;
     const { data } = options.intent === "link"
       ? await privateApi.post<{ url: string }>(path + "/link/start", { browserProof, password: options.password })
-      : await publicApi.post<{ url: string }>(path + "/start", { browserProof });
+      : await publicApi.post<{ url: string }>(path + (options.intent === "signup" ? "/signup/start" : "/start"), { browserProof });
     const url = new URL(data.url);
     const expectedHost = provider === "google" ? "accounts.google.com" : "www.facebook.com";
     if (url.origin !== "https://" + expectedHost) throw new Error("Địa chỉ nhà cung cấp không hợp lệ.");
@@ -35,7 +63,14 @@ export const socialAuthApi = {
       returnPath: options.intent === "login" ? options.returnPath : null,
     };
     sessionStorage.setItem(flowKey, JSON.stringify(flow));
+    if (options.intent === "signup") clearGoogleSignup();
     window.location.assign(url.href);
+  },
+  async signup(profile: Omit<RegisterPayload, "email" | "password">, proof: SignupProof) {
+    const { data } = await publicApi.post<{ userInfo: SocialLogin } | { email: string; message: string }>(
+      "/auth/social/google/signup/complete", { ...profile, registrationToken: proof.registrationToken, browserProof: proof.browserProof },
+    );
+    return data;
   },
   async unlink(provider: SocialProvider, password: string) {
     await privateApi.delete("/auth/social/" + provider + "/link", { data: { password } });
@@ -63,11 +98,19 @@ export async function completeSocialFlow(provider: string | undefined, search: s
     await privateApi.post(root + "/link/finish", payload);
     return { mode: "link" } as const;
   }
-  const { data } = await publicApi.post<{ userInfo: SocialLogin }>(root + "/finish", payload);
-  const { accessToken, refreshToken, ...user } = data.userInfo;
-  if (!user.id || !accessToken || !refreshToken) throw new Error("Không tạo được phiên đăng nhập Quiz-Hub.");
+  if (flow.intent === "signup") {
+    const { data } = await publicApi.post<Pick<SignupProof, "email" | "registrationToken">>(root + "/signup/verify", payload);
+    sessionStorage.setItem(signupKey, JSON.stringify({ ...data, browserProof: flow.browserProof, expiresAt: Date.now() + 600_000 }));
+    return { mode: "signup" } as const;
+  }
+  const { data } = await publicApi.post<SocialLoginResult>(root + "/finish", payload);
+  if ("requiresVerification" in data) return { mode: "verify-email", email: data.email } as const;
   const returnPath = roomReturnPath(new URLSearchParams({ redirect: flow.returnPath ?? "" }).toString());
-  return { mode: "login", user, accessToken, refreshToken, returnPath } as const;
+  return { mode: "login", ...readSocialSession(data.userInfo), returnPath } as const;
+}
+
+export function socialErrorCode(error: unknown) {
+  return (error as { response?: { data?: { code?: string } } })?.response?.data?.code;
 }
 
 export function socialErrorMessage(error: unknown) {

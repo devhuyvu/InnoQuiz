@@ -1,9 +1,11 @@
 import React, { useState } from "react";
-import { Outlet } from "react-router-dom";
+import { Outlet, useLocation } from "react-router-dom";
 import { AppSidebar, AppHeader } from "../components/layout/shared";
 import { adminNavigation, adminBreadcrumbs } from "../config/navigation/admin.navigation";
+import { InterfaceBanner } from "../features/site-interface/InterfaceBanner";
 
 export const AdminLayout: React.FC = () => {
+  const { pathname } = useLocation();
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
 
@@ -36,6 +38,7 @@ export const AdminLayout: React.FC = () => {
 
         {/* Content Outlet */}
         <main className="flex-1 p-4 sm:p-6 lg:p-8">
+          {pathname.replace(/\/$/, "") === "/admin" && <InterfaceBanner screen="admin" className="mb-5" />}
           <Outlet />
         </main>
       </div>

@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useDispatch } from "react-redux";
 import { Button, Input, SearchableSelect } from "../../../components/ui";
 import {
   Eye,
@@ -12,6 +13,8 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { authApi } from "../../../services/api/Auth.api";
+import type { RegisterPayload } from "../../../services/api/Auth.api";
+import { clearGoogleSignup, getGoogleSignup, readSocialSession, socialAuthApi, socialErrorCode } from "../../../services/api/SocialAuth.api";
 import { majorApi } from "../../../services/api/Major.api";
 import type { Major, AcademicClass } from "../../../types/academic.interface";
 import { useAuthForm } from "../../../hooks/useAuthForm";
@@ -19,11 +22,17 @@ import { validateRegisterForm } from "../../../validations/auth.validate";
 import { useNotification } from "../../../components/Notification";
 import { DATA_CONTROLLER, NOTICE_VERSION } from "../../community/pages/legal-notice";
 import logo from "../../../assets/images/logo_quiz.png";
+import { setUser } from "../../../store/slices/auth.slice";
+import SocialLoginButtons from "./SocialLoginButtons";
+import { InterfaceBanner } from "../../site-interface/InterfaceBanner";
 
 export default function RegisterPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+  const dispatch = useDispatch();
+  const [search] = useSearchParams();
+  const [signup, setSignup] = useState(() => search.get("google") === "1" ? getGoogleSignup() : null);
   const { showSuccess, showError } = useNotification();
 
   // Danh mục ngành học & lớp học từ API
@@ -40,7 +49,7 @@ export default function RegisterPage() {
       {
         fullname: "",
         studentCode: "",
-        email: "",
+        email: signup?.email ?? "",
         password: "",
         confirmPassword: "",
         majorId: "",
@@ -60,6 +69,7 @@ export default function RegisterPage() {
           v.cohort,
           v.classId,
           v.agree,
+          !signup,
         );
         if (!v.accountConsent) {
           validation.accountConsent = "Cần sự đồng ý của bạn để tạo và xác thực tài khoản.";
@@ -199,11 +209,9 @@ export default function RegisterPage() {
 
     try {
       setLoading(true);
-      const res = await authApi.register({
+      const profile: Omit<RegisterPayload, "email" | "password"> = {
         fullName: values.fullname.trim(),
         studentCode: values.studentCode.trim(),
-        email: values.email.trim().toLowerCase(),
-        password: values.password,
         majorId: values.majorId,
         classId: values.classId ? values.classId : null,
         consent: {
@@ -211,7 +219,26 @@ export default function RegisterPage() {
           terms: values.agree,
           account: values.accountConsent,
         },
-      });
+      };
+
+      const email = values.email.trim().toLowerCase();
+      if (signup) {
+        const result = await socialAuthApi.signup(profile, signup);
+        clearGoogleSignup();
+        if ("userInfo" in result) {
+          const { user, accessToken, refreshToken } = readSocialSession(result.userInfo);
+          localStorage.setItem("accessToken", accessToken);
+          localStorage.setItem("refreshToken", refreshToken);
+          dispatch(setUser(user));
+          showSuccess("Tài khoản đã được tạo", "Bạn đã đăng nhập bằng Google.");
+          navigate("/", { replace: true });
+        } else {
+          showSuccess("Mã xác thực đã được gửi", result.message);
+          navigate(`/verify-email?email=${encodeURIComponent(result.email)}`, { replace: true });
+        }
+        return;
+      }
+      const res = await authApi.register({ ...profile, email, password: values.password });
 
       showSuccess(
         "Mã xác thực đã được gửi!",
@@ -231,11 +258,16 @@ export default function RegisterPage() {
         "Đã xảy ra lỗi trong quá trình tạo tài khoản. Vui lòng thử lại!";
 
       showError("Đăng ký chưa thành công", errMsg);
+      if (signup && socialErrorCode(err) === "SOCIAL_ATTEMPT_INVALID") {
+        clearGoogleSignup();
+        setSignup(null);
+        navigate("/register", { replace: true });
+      }
 
       // Nếu tài khoản đã tạo nhưng trong thời gian chờ OTP -> tự động chuyển sang trang xác thực
       if (
-        apiError.response?.data?.code === "OTP_RESEND_COOLDOWN" ||
-        errMsg.toLowerCase().includes("vui lòng đợi")
+        !signup && (apiError.response?.data?.code === "OTP_RESEND_COOLDOWN" ||
+        errMsg.toLowerCase().includes("vui lòng đợi"))
       ) {
         navigate(
           `/verify-email?email=${encodeURIComponent(values.email.trim().toLowerCase())}`,
@@ -342,12 +374,25 @@ export default function RegisterPage() {
 
             <div className="mb-6">
               <h1 className="text-2xl font-bold text-[#0F172A] dark:text-white tracking-tight">
-                Đăng ký tài khoản sinh viên
+                {signup ? "Hoàn tất đăng ký bằng Google" : "Đăng ký tài khoản sinh viên"}
               </h1>
               <p className="mt-1 text-[#475569] dark:text-slate-400 text-xs sm:text-sm">
                 Điền thông tin học tập của bạn để tham gia hệ thống Inno Quiz.
               </p>
             </div>
+
+            <InterfaceBanner screen="register" className="mb-5" />
+            {!signup && <SocialLoginButtons intent="signup" disabled={loading} />}
+            {signup && (
+              <div className="mb-5 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm text-indigo-950 dark:border-indigo-900 dark:bg-indigo-950/35 dark:text-indigo-100">
+                <p className="font-semibold">Tài khoản Google</p>
+                <p className="mt-0.5 break-all">{signup.email}</p>
+                <button className="mt-2 font-medium underline underline-offset-4" type="button" disabled={loading}
+                  onClick={() => { clearGoogleSignup(); setSignup(null); setFields({ email: "" }); navigate("/register", { replace: true }); }}>
+                  Đổi phương thức đăng ký
+                </button>
+              </div>
+            )}
 
             <form className="space-y-3.5" onSubmit={handleSubmit} noValidate>
               {/* 1. Họ và tên */}
@@ -531,7 +576,7 @@ export default function RegisterPage() {
               </div>
 
               {/* 5. Email */}
-              <div>
+              {!signup && <div>
                 <label htmlFor="email" className="block text-xs font-semibold text-[#0F172A] dark:text-slate-200 mb-1">
                   Email nhận mã xác thực{" "}
                   <span className="text-rose-500">*</span>
@@ -552,10 +597,10 @@ export default function RegisterPage() {
                     {errors.email}
                   </p>
                 )}
-              </div>
+              </div>}
 
               {/* 6. Mật khẩu & Xác nhận */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {!signup && <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label htmlFor="password" className="block text-xs font-semibold text-[#0F172A] dark:text-slate-200 mb-1">
                     Mật khẩu <span className="text-rose-500">*</span>
@@ -616,7 +661,7 @@ export default function RegisterPage() {
                     </p>
                   )}
                 </div>
-              </div>
+              </div>}
 
               <fieldset className="space-y-2 text-sm leading-5 text-slate-700 dark:text-slate-200">
                 <legend className="sr-only">Xác nhận đăng ký</legend>

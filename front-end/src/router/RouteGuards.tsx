@@ -17,7 +17,7 @@ interface SessionProps {
 }
 
 // Trình duyệt chỉ lưu gợi ý về phiên. Vai trò do API xác nhận trước khi mở cổng nội bộ.
-function Session({ guest, children }: SessionProps) {
+function useVerifiedRole() {
   const dispatch = useDispatch();
   const [role, setRole] = useState<Role | "error" | null>(null);
 
@@ -40,6 +40,12 @@ function Session({ guest, children }: SessionProps) {
       });
     return () => controller.abort();
   }, [dispatch]);
+
+  return role;
+}
+
+function Session({ guest, children }: SessionProps) {
+  const role = useVerifiedRole();
 
   if (!hasToken()) return guest;
   if (role === null) return <p className="p-8 text-center" role="status">Đang xác nhận phiên đăng nhập…</p>;
@@ -80,9 +86,6 @@ export function PublicOnlyRoute({ children }: { children: ReactNode }) {
 }
 
 export function HomeRoute() {
-  return (
-    <Session guest={<HomePage />}>
-      {(role) => role === "STUDENT" ? <HomePage /> : <Navigate to={homePath[role]} replace />}
-    </Session>
-  );
+  useVerifiedRole();
+  return <HomePage />;
 }

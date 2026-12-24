@@ -1,390 +1,254 @@
-import React, { useState } from "react";
-import {
-  Settings,
-  Save,
-  RefreshCw,
-  Mail,
-  School,
-  FileCheck,
-  Server,
-  Database,
-  RotateCcw,
-  CheckCircle2,
-  AlertTriangle,
-  Download,
-  Trash2,
-} from "lucide-react";
-import { Button } from "../../../components/ui";
+import { useEffect, useState } from "react";
+import { ImagePlus, LayoutTemplate, RefreshCw, SlidersHorizontal } from "lucide-react";
+import { Button, Input, SearchableSelect } from "../../../components/ui";
 import { useNotification } from "../../../components/Notification";
+import { InterfaceBannerContent } from "../../site-interface/InterfaceBanner";
+import {
+  bannerOptions, emptyBanner, featureOptions, imageSlots, siteInterfaceApi, useSiteInterface,
+} from "../../site-interface/siteInterface";
+import type { BannerImageSlot, BannerScreen, InterfaceFeature, SiteBanner, SiteInterface } from "../../site-interface/siteInterface";
 
-export const AdminSettingsPage: React.FC = () => {
-  const { showSuccess, showInfo, showError } = useNotification();
+const features = Object.keys(featureOptions) as InterfaceFeature[];
+const screens = (Object.keys(bannerOptions) as BannerScreen[]).map(value => ({ value, label: bannerOptions[value].label }));
+const imageLabels: Record<BannerImageSlot, string> = { desktop: "Ảnh máy tính", mobile: "Ảnh điện thoại" };
+const bannerFields = [
+  { name: "alt", label: "Mô tả ảnh cho trình đọc màn hình", max: 160 },
+  { name: "action", label: "Tên nút liên kết", max: 40 },
+  { name: "href", label: "Đường dẫn của nút", max: 500 },
+] as const;
+
+function errorMessage(error: unknown) {
+  return (error as { response?: { data?: { message?: string } } })?.response?.data?.message ??
+    "Vui lòng thử lại sau.";
+}
+
+function BannerEditor({ screen, original, onSave }: {
+  screen: BannerScreen;
+  original: SiteBanner;
+  onSave: (banner: SiteBanner) => void;
+}) {
+  const { showError, showSuccess } = useNotification();
+  const [draft, setDraft] = useState(original);
+  const [files, setFiles] = useState<Partial<Record<BannerImageSlot, File>>>({});
+  const [removed, setRemoved] = useState<BannerImageSlot[]>([]);
+  const [previewSlot, setPreviewSlot] = useState<BannerImageSlot>("desktop");
+  const [previews, setPreviews] = useState<Partial<Record<BannerImageSlot, string>>>({});
   const [saving, setSaving] = useState(false);
-  const [testingEmail, setTestingEmail] = useState(false);
-  const [backingUp, setBackingUp] = useState(false);
 
-  // General settings state
-  const [currentCohort, setCurrentCohort] = useState("K28");
-  const [allowStudentRegister, setAllowStudentRegister] = useState(true);
-  const [requireHubtEmail, setRequireHubtEmail] = useState(false);
-  const [allowPublicQuizCreation, setAllowPublicQuizCreation] = useState(true);
+  useEffect(() => {
+    const request = new AbortController();
+    const urls: string[] = [];
+    const getImage = async (slot: BannerImageSlot) => {
+      if (removed.includes(slot)) return undefined;
+      const blob = files[slot] ?? (original.images[slot]
+        ? await siteInterfaceApi.adminImage(screen, slot, original.revision, request.signal)
+        : null);
+      if (!blob || request.signal.aborted) return undefined;
+      const url = URL.createObjectURL(blob);
+      urls.push(url);
+      return url;
+    };
+    void Promise.allSettled(imageSlots.map(getImage)).then(([desktop, mobile]) => {
+      if (request.signal.aborted) return;
+      setPreviews({
+        desktop: desktop.status === "fulfilled" ? desktop.value : undefined,
+        mobile: mobile.status === "fulfilled" ? mobile.value : undefined,
+      });
+      if (desktop.status === "rejected" || mobile.status === "rejected") showError("Không tải được ảnh xem trước");
+    });
+    return () => {
+      request.abort();
+      urls.forEach(URL.revokeObjectURL);
+    };
+  }, [files, removed, original, screen, showError]);
 
-  // Exam policies state
-  const [defaultTimeLimit, setDefaultTimeLimit] = useState(45);
-  const [autoShuffleQuestions, setAutoShuffleQuestions] = useState(true);
-  const [showExplanationAfterSubmit, setShowExplanationAfterSubmit] = useState(true);
-  const [antiCheatMonitoring, setAntiCheatMonitoring] = useState(true);
+  function chooseFile(slot: BannerImageSlot, file?: File) {
+    if (!file) return;
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 1750 * 1024) {
+      showError("Ảnh chưa hợp lệ", "Chọn ảnh JPG, PNG hoặc WebP tối đa 1,7 MB.");
+      return;
+    }
+    setFiles(current => ({ ...current, [slot]: file }));
+    setRemoved(current => current.filter(item => item !== slot));
+  }
 
-  // SMTP Settings
-  const [smtpHost, setSmtpHost] = useState("smtp.gmail.com");
-  const [smtpPort, setSmtpPort] = useState(587);
-  const [smtpSender, setSmtpSender] = useState("innoquiz.hubt@gmail.com");
-
-  const handleSaveAll = () => {
+  async function save(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving) return;
     setSaving(true);
-    setTimeout(() => {
+    try {
+      const banner = await siteInterfaceApi.saveBanner(screen, draft, files, removed);
+      onSave(banner);
+      showSuccess("Đã lưu banner", bannerOptions[screen].label);
+    } catch (error) {
+      showError("Không thể lưu banner", errorMessage(error));
+    } finally {
       setSaving(false);
-      showSuccess("Thành công", "Đã lưu toàn bộ cấu hình tham số hệ thống HUBT.");
-    }, 800);
-  };
+    }
+  }
 
-  const handleTestEmail = () => {
-    setTestingEmail(true);
-    setTimeout(() => {
-      setTestingEmail(false);
-      showSuccess("Kết nối thành công", "Đã gửi mã kiểm thử SMTP qua cổng máy chủ thành công.");
-    }, 1200);
-  };
-
-  const handleBackupDb = () => {
-    setBackingUp(true);
-    setTimeout(() => {
-      setBackingUp(false);
-      showSuccess("Hoàn thành sao lưu", "Đã tạo bản sao lưu snapshot HUBT_PostgreSQL_Backup.sql");
-    }, 1500);
-  };
-
-  const handleClearCache = () => {
-    showSuccess("Đã dọn dẹp", "Đã xóa toàn bộ bộ đệm Cache bộ nhớ và tải lại danh mục.");
-  };
+  const preview = previews[previewSlot] || previews[previewSlot === "desktop" ? "mobile" : "desktop"];
+  const changed = JSON.stringify(draft) !== JSON.stringify(original) || Object.keys(files).length > 0 || removed.length > 0;
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-2.5">
-          <div className="p-2.5 rounded-2xl bg-indigo-600 text-white shadow-md shadow-indigo-600/20">
-            <Settings className="w-6 h-6" />
-          </div>
-          <div>
-            <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight">
-              Cài đặt & Cấu hình Tham số Toàn cục
-            </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Quản lý cổng tuyển sinh, chính sách thi trực tuyến, máy chủ SMTP và sao lưu hệ thống HUBT.
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <Button
-            variant="primary"
-            onClick={handleSaveAll}
-            disabled={saving}
-          >
-            <Save className="w-4 h-4" />
-            <span>{saving ? "Đang lưu..." : "Lưu toàn bộ thay đổi"}</span>
-          </Button>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {/* Card 1: Cổng Sinh viên & Đào tạo */}
-        <div className="p-6 rounded-3xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 shadow-2xs space-y-4">
-          <div className="flex items-center gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
-            <School className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-              Cổng Sinh viên & Niên khóa Đào tạo
-            </h3>
-          </div>
-
-          <div className="space-y-4 text-xs">
-            <div>
-              <label className="font-bold text-slate-800 dark:text-slate-200 block mb-1">
-                Niên khóa tuyển sinh hiện hành (Mặc định khi đăng ký):
-              </label>
-              <select
-                value={currentCohort}
-                onChange={(e) => setCurrentCohort(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
-              >
-                <option value="K29">Khóa 29 (K29 - 2024)</option>
-                <option value="K28">Khóa 28 (K28 - 2023 - Đang hoạt động)</option>
-                <option value="K27">Khóa 27 (K27 - 2022)</option>
-                <option value="K26">Khóa 26 (K26 - 2021)</option>
-              </select>
-            </div>
-
-            <div className="pt-2 space-y-3">
-              <div className="flex items-center justify-between">
-                <div>
-                  <span className="font-bold text-slate-800 dark:text-slate-200 block">
-                    Cho phép sinh viên tự mở tài khoản
-                  </span>
-                  <span className="text-[11px] text-slate-400">
-                    Bật để sinh viên có thể đăng ký tài khoản ôn luyện tự do.
-                  </span>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={allowStudentRegister}
-                  onChange={(e) => setAllowStudentRegister(e.target.checked)}
-                  className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 cursor-pointer"
-                />
-              </div>
-
-              <div className="flex items-center justify-between">
-                <div>
-                  <span className="font-bold text-slate-800 dark:text-slate-200 block">
-                    Bắt buộc email đuôi trường (@hubt.edu.vn)
-                  </span>
-                  <span className="text-[11px] text-slate-400">
-                    Chỉ cho phép tài khoản có email cán bộ / sinh viên HUBT.
-                  </span>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={requireHubtEmail}
-                  onChange={(e) => setRequireHubtEmail(e.target.checked)}
-                  className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 cursor-pointer"
-                />
-              </div>
-
-              <div className="flex items-center justify-between">
-                <div>
-                  <span className="font-bold text-slate-800 dark:text-slate-200 block">
-                    Cho phép sinh viên tự tạo đề thi và xuất bản
-                  </span>
-                  <span className="text-[11px] text-slate-400">
-                    Khuyến khích sinh viên đóng góp đề thi học phần.
-                  </span>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={allowPublicQuizCreation}
-                  onChange={(e) => setAllowPublicQuizCreation(e.target.checked)}
-                  className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 cursor-pointer"
-                />
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Card 2: Quy chuẩn Phòng thi & Bài kiểm tra */}
-        <div className="p-6 rounded-3xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 shadow-2xs space-y-4">
-          <div className="flex items-center gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
-            <FileCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-              Quy chuẩn Phòng thi & Bài kiểm tra
-            </h3>
-          </div>
-
-          <div className="space-y-4 text-xs">
-            <div>
-              <label className="font-bold text-slate-800 dark:text-slate-200 block mb-1">
-                Thời gian làm bài thi chuẩn (Phút):
-              </label>
-              <input
-                type="number"
-                min={10}
-                max={180}
-                value={defaultTimeLimit}
-                onChange={(e) => setDefaultTimeLimit(Number(e.target.value))}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
-              />
-            </div>
-
-            <div className="pt-2 space-y-3">
-              <div className="flex items-center justify-between">
-                <div>
-                  <span className="font-bold text-slate-800 dark:text-slate-200 block">
-                    Tự động xáo trộn câu hỏi & đáp án
-                  </span>
-                  <span className="text-[11px] text-slate-400">
-                    Mỗi thí sinh sẽ nhận được mã đề ngẫu nhiên để chống nhìn bài.
-                  </span>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={autoShuffleQuestions}
-                  onChange={(e) => setAutoShuffleQuestions(e.target.checked)}
-                  className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 cursor-pointer"
-                />
-              </div>
-
-              <div className="flex items-center justify-between">
-                <div>
-                  <span className="font-bold text-slate-800 dark:text-slate-200 block">
-                    Hiển thị lời giải chi tiết sau khi nộp bài
-                  </span>
-                  <span className="text-[11px] text-slate-400">
-                    Hỗ trợ sinh viên đối chiếu kiến thức sau mỗi đợt thi thử.
-                  </span>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={showExplanationAfterSubmit}
-                  onChange={(e) => setShowExplanationAfterSubmit(e.target.checked)}
-                  className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 cursor-pointer"
-                />
-              </div>
-
-              <div className="flex items-center justify-between">
-                <div>
-                  <span className="font-bold text-slate-800 dark:text-slate-200 block">
-                    Giám sát rời màn hình & chuyển Tab thi
-                  </span>
-                  <span className="text-[11px] text-slate-400">
-                    Cảnh báo và tự động ghi nhận biên bản thi khi phát hiện vi phạm.
-                  </span>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={antiCheatMonitoring}
-                  onChange={(e) => setAntiCheatMonitoring(e.target.checked)}
-                  className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 cursor-pointer"
-                />
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Card 3: Máy chủ Gửi Email SMTP */}
-        <div className="p-6 rounded-3xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 shadow-2xs space-y-4">
-          <div className="flex items-center gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
-            <Mail className="w-5 h-5 text-blue-500" />
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-              Cấu hình Dịch vụ Gửi Email (SMTP Service)
-            </h3>
-          </div>
-
-          <div className="space-y-3 text-xs">
-            <div>
-              <label className="font-bold text-slate-800 dark:text-slate-200 block mb-1">
-                SMTP Host:
-              </label>
-              <input
-                type="text"
-                value={smtpHost}
-                onChange={(e) => setSmtpHost(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="font-bold text-slate-800 dark:text-slate-200 block mb-1">
-                  SMTP Port:
+    <form onSubmit={save} className="mt-5 space-y-5">
+      <fieldset disabled={saving} className="grid min-w-0 items-start gap-5 xl:grid-cols-2">
+        <div className="space-y-4">
+          <label className="flex cursor-pointer items-center gap-3 rounded-xl bg-indigo-50 p-3 text-sm font-semibold text-indigo-950 dark:bg-indigo-950/40 dark:text-indigo-100">
+            <input type="checkbox" role="switch" className="size-5 accent-indigo-600"
+              checked={draft.enabled} onChange={event => setDraft({ ...draft, enabled: event.target.checked })} />
+            Hiển thị banner trên màn này
+          </label>
+          <label className="block space-y-1 text-sm font-medium">
+            <span>Tiêu đề</span>
+            <Input value={draft.title} maxLength={100} onChange={event => setDraft({ ...draft, title: event.target.value })} />
+          </label>
+          <label className="block space-y-1 text-sm font-medium">
+            <span>Nội dung banner</span>
+            <textarea value={draft.description} maxLength={280} rows={3}
+              onChange={event => setDraft({ ...draft, description: event.target.value })}
+              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-900" />
+          </label>
+          {bannerFields.map(field => (
+            <label key={field.name} className="block space-y-1 text-sm font-medium">
+              <span>{field.label}</span>
+              <Input value={draft[field.name]} maxLength={field.max}
+                placeholder={field.name === "href" ? "/quiz hoặc https://…" : undefined}
+                onChange={event => setDraft({ ...draft, [field.name]: event.target.value })} />
+            </label>
+          ))}
+          <div className="space-y-2 rounded-xl border border-dashed border-slate-300 p-3 dark:border-slate-700">
+            {imageSlots.map(slot => (
+              <div key={slot} className="flex flex-wrap items-center justify-between gap-2">
+                <label className="grid min-w-0 flex-1 gap-1 text-sm font-medium">
+                  {imageLabels[slot]}
+                  <input type="file" accept="image/jpeg,image/png,image/webp" className="w-full min-w-0 text-xs file:mr-2 file:rounded-lg file:border-0 file:bg-indigo-100 file:px-2.5 file:py-2 file:font-semibold file:text-indigo-900"
+                    onChange={event => { chooseFile(slot, event.target.files?.[0]); event.target.value = ""; }} />
+                  {files[slot] && <span className="truncate text-xs text-slate-600 dark:text-slate-300">{files[slot]?.name}</span>}
                 </label>
-                <input
-                  type="number"
-                  value={smtpPort}
-                  onChange={(e) => setSmtpPort(Number(e.target.value))}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
-                />
+                {!removed.includes(slot) && (files[slot] || original.images[slot]) && (
+                  <Button type="button" variant="ghost" size="sm" aria-label={`Gỡ ${imageLabels[slot].toLowerCase()}`}
+                    onClick={() => {
+                      setFiles(current => ({ ...current, [slot]: undefined }));
+                      setRemoved(current => [...current, slot]);
+                    }}>Gỡ ảnh</Button>
+                )}
               </div>
-
-              <div>
-                <label className="font-bold text-slate-800 dark:text-slate-200 block mb-1">
-                  Mã hóa bảo mật:
-                </label>
-                <input
-                  type="text"
-                  disabled
-                  value="STARTTLS / SSL"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/50 text-slate-500"
-                />
-              </div>
+            ))}
+            <p className="text-xs text-slate-600 dark:text-slate-300">JPG, PNG hoặc WebP. Tối đa 1,7 MB mỗi ảnh.</p>
+          </div>
+        </div>
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-semibold">Xem trước</h3>
+            <div className="flex gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
+              {imageSlots.map(slot => (
+                <button key={slot} type="button" aria-pressed={previewSlot === slot}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${previewSlot === slot ? "bg-white text-indigo-800 dark:bg-slate-700 dark:text-indigo-200" : "text-slate-600 dark:text-slate-300"}`}
+                  onClick={() => setPreviewSlot(slot)}>{slot === "desktop" ? "Máy tính" : "Điện thoại"}</button>
+              ))}
             </div>
+          </div>
+          {draft.title || draft.description || preview ? (
+            <div className={previewSlot === "mobile" ? "mx-auto max-w-[390px]" : undefined}>
+              <InterfaceBannerContent banner={draft} images={{ desktop: preview }} preview />
+            </div>
+          ) : (
+            <div className="grid min-h-36 place-items-center rounded-2xl border border-dashed border-slate-300 p-4 text-center text-sm text-slate-600 dark:border-slate-700 dark:text-slate-300">
+              <span><ImagePlus className="mx-auto mb-2" size={22} aria-hidden />Thêm ảnh hoặc văn bản để xem banner.</span>
+            </div>
+          )}
+        </div>
+      </fieldset>
+      <Button type="submit" disabled={saving || !changed}>
+        {saving ? "Đang lưu…" : original.revision ? "Lưu thay đổi" : "Lưu banner"}
+      </Button>
+    </form>
+  );
+}
+export default function AdminSettingsPage() {
+  const { showError, showSuccess } = useNotification();
+  const { refresh } = useSiteInterface();
+  const [config, setConfig] = useState<SiteInterface | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [requestNumber, setRequestNumber] = useState(0);
+  const [screen, setScreen] = useState<BannerScreen>("home");
+  const [pending, setPending] = useState<Partial<Record<InterfaceFeature, boolean>>>({});
 
-            <div>
-              <label className="font-bold text-slate-800 dark:text-slate-200 block mb-1">
-                Email gửi tin hệ thống:
+  useEffect(() => {
+    const request = new AbortController();
+    void siteInterfaceApi.adminConfig(request.signal).then(data => {
+      if (!request.signal.aborted) setConfig(data);
+    }).catch(() => {
+      if (!request.signal.aborted) setLoadFailed(true);
+    });
+    return () => request.abort();
+  }, [requestNumber]);
+
+  function reload() {
+    setConfig(null);
+    setLoadFailed(false);
+    setRequestNumber(value => value + 1);
+  }
+
+  async function toggle(name: InterfaceFeature, enabled: boolean) {
+    setPending(current => ({ ...current, [name]: true }));
+    try {
+      await siteInterfaceApi.setFeature(name, enabled);
+      setConfig(current => current && ({ ...current, features: { ...current.features, [name]: enabled } }));
+      refresh();
+      showSuccess(enabled ? "Đã hiển thị tính năng" : "Đã ẩn tính năng", featureOptions[name].label);
+    } catch (error) {
+      showError("Không cập nhật được tính năng", errorMessage(error));
+    } finally {
+      setPending(current => ({ ...current, [name]: false }));
+    }
+  }
+
+  const banner = config?.banners[screen] ?? emptyBanner;
+  return (
+    <div className="mx-auto max-w-7xl space-y-6">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-extrabold tracking-tight">Cài đặt giao diện</h1>
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Chọn các tính năng và banner xuất hiện trên Quiz-Hub.</p>
+        </div>
+        <Button variant="secondary" onClick={reload} disabled={!config && !loadFailed}><RefreshCw size={16} aria-hidden />Tải lại</Button>
+      </header>
+      {!config && <p role={loadFailed ? "alert" : "status"}>{loadFailed ? "Không tải được cấu hình giao diện." : "Đang tải cấu hình…"}</p>}
+      {config && <>
+        <section className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 sm:p-6">
+          <h2 className="flex items-center gap-2 text-lg font-bold"><SlidersHorizontal size={20} aria-hidden />Tính năng hiển thị</h2>
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Các thay đổi được lưu ngay khi bật hoặc tắt.</p>
+          <div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+            {features.map(name => (
+              <label key={name} className="flex min-h-12 cursor-pointer items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 text-sm font-medium dark:border-slate-700">
+                {featureOptions[name].label}
+                <input type="checkbox" role="switch" disabled={pending[name]} checked={config.features[name] !== false}
+                  onChange={event => void toggle(name, event.target.checked)}
+                  className="size-5 shrink-0 accent-indigo-600 disabled:opacity-50" />
               </label>
-              <input
-                type="email"
-                value={smtpSender}
-                onChange={(e) => setSmtpSender(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
-              />
-            </div>
-
-            <div className="pt-2">
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={handleTestEmail}
-                disabled={testingEmail}
-              >
-                <Mail className={`w-3.5 h-3.5 text-blue-500 ${testingEmail ? "animate-pulse" : ""}`} />
-                <span>{testingEmail ? "Đang gửi thử nghiệm..." : "Gửi email kiểm thử kết nối"}</span>
-              </Button>
-            </div>
+            ))}
           </div>
-        </div>
-
-        {/* Card 4: Bảo trì & Cơ sở dữ liệu */}
-        <div className="p-6 rounded-3xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 shadow-2xs space-y-4">
-          <div className="flex items-center gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
-            <Database className="w-5 h-5 text-purple-600 dark:text-purple-400" />
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-              Cơ sở dữ liệu & Trạng thái Hệ thống
-            </h3>
+        </section>
+        <section className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 sm:p-6">
+          <h2 className="flex items-center gap-2 text-lg font-bold"><LayoutTemplate size={20} aria-hidden />Banner theo màn hình</h2>
+          <div className="mt-4 max-w-md">
+            <SearchableSelect label="Màn hình" options={screens} value={screen} allowClear={false}
+              onChange={value => setScreen(value as BannerScreen)} />
           </div>
-
-          <div className="space-y-3.5 text-xs">
-            <div className="p-3 rounded-2xl bg-slate-50 dark:bg-[#0B0F19] border border-slate-200/80 dark:border-slate-800 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-slate-500">PostgreSQL Engine:</span>
-                <span className="font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
-                  <CheckCircle2 className="w-3.5 h-3.5" /> Hoạt động bình thường
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-slate-500">Prisma ORM Driver:</span>
-                <span className="font-mono text-slate-800 dark:text-slate-200">v7.2.0 (PgPool)</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-slate-500">Dung lượng Database:</span>
-                <span className="font-mono text-slate-800 dark:text-slate-200">42.8 MB / 10 GB</span>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 flex-wrap pt-1">
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={handleBackupDb}
-                disabled={backingUp}
-              >
-                <Download className={`w-3.5 h-3.5 text-indigo-500 ${backingUp ? "animate-bounce" : ""}`} />
-                <span>{backingUp ? "Đang sao lưu..." : "Sao lưu CSDL tức thì"}</span>
-              </Button>
-
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={handleClearCache}
-              >
-                <RotateCcw className="w-3.5 h-3.5 text-amber-500" />
-                <span>Xóa Cache tạm thời</span>
-              </Button>
-            </div>
-          </div>
-        </div>
-      </div>
+          {banner.revision && <p className="mt-3 text-sm text-slate-600 dark:text-slate-300">
+            {banner.enabled ? "Đang hiển thị." : "Đang ẩn."} Bạn có thể sửa nội dung, thay ảnh rồi chọn Lưu thay đổi.
+          </p>}
+          {screen === "home" && <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+            Khi bật, banner này thay banner mặc định ở đầu trang chủ.
+          </p>}
+          <BannerEditor key={screen + banner.revision} screen={screen} original={banner} onSave={value => {
+            setConfig(current => current && ({ ...current, banners: { ...current.banners, [screen]: value } }));
+            refresh();
+          }} />
+        </section>
+      </>}
     </div>
   );
-};
-
-export default AdminSettingsPage;
+}

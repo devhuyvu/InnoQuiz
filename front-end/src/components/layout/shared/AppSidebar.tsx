@@ -1,9 +1,10 @@
 import React from "react";
-import { Link, NavLink, useLocation } from "react-router-dom";
+import { Link, NavLink } from "react-router-dom";
 import { X } from "lucide-react";
 import type { SidebarConfig } from "../../../config/navigation/types";
 import UserMenu from "./UserMenu";
 import logo from "../../../assets/images/logo_quiz.png";
+import { showInterfaceLink, useSiteInterface } from "../../../features/site-interface/siteInterface";
 
 interface AppSidebarProps {
   /** Cấu hình menu theo role */
@@ -22,7 +23,10 @@ const AppSidebar: React.FC<AppSidebarProps> = ({
   isMobileOpen,
   onMobileClose,
 }) => {
-  const location = useLocation();
+  const { settings } = useSiteInterface();
+  const navigation = config.navigation
+    .map(group => ({ ...group, items: group.items.filter(item => showInterfaceLink(settings, item.path)) }))
+    .filter(group => group.items.length > 0);
 
   const navLinkClass = ({ isActive }: { isActive: boolean }) =>
     `flex items-center gap-3 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium transition-all group ${
@@ -89,7 +93,7 @@ const AppSidebar: React.FC<AppSidebarProps> = ({
           className="flex-1 overflow-y-auto py-4 px-3 space-y-4 no-scrollbar"
           style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}
         >
-          {config.navigation.map((group) => (
+          {navigation.map((group) => (
             <div key={group.label} className="space-y-1">
               {!isCollapsed && (
                 <span className="block px-3 mb-1 text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">

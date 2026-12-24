@@ -2,6 +2,8 @@ import axios, {
   type AxiosError,
   type InternalAxiosRequestConfig,
 } from "axios";
+import { store } from "../store";
+import { clearUser } from "../store/slices/auth.slice";
 
 // 1. Instance dùng cho các API công khai (Đăng nhập, Đăng ký, Xem tin tức, Refresh Token)
 const publicApi = axios.create({
@@ -60,15 +62,13 @@ const processQueue = (error: unknown, token: string | null = null) => {
 };
 
 const handleLogoutAndRedirect = () => {
-  localStorage.removeItem("accessToken");
-  localStorage.removeItem("refreshToken");
-  localStorage.removeItem("token");
-  localStorage.removeItem("user");
-  localStorage.removeItem("profile");
+  store.dispatch(clearUser());
 
+  const pathname = window.location.pathname;
   if (
-    !window.location.pathname.startsWith("/login") &&
-    !window.location.pathname.startsWith("/register")
+    pathname !== "/" &&
+    !pathname.startsWith("/login") &&
+    !pathname.startsWith("/register")
   ) {
     window.location.href = "/login";
   }
@@ -191,7 +191,7 @@ privateApi.interceptors.response.use(
           refreshToken?: string;
         }>("/auth/refresh_token", {
           refreshToken,
-        });
+        }, { timeout: 10000 });
 
         // Không khôi phục phiên đã đăng xuất hoặc ghi đè tài khoản vừa đăng nhập.
         if (localStorage.getItem("refreshToken") !== refreshToken) {
@@ -222,9 +222,14 @@ privateApi.interceptors.response.use(
         // Thực thi lại request ban đầu với access token mới
         return privateApi(originalRequest);
       } catch (refreshError: unknown) {
-        // Refresh token không hợp lệ hoặc đã hết hạn (sau 7-14 ngày)
         processQueue(refreshError, null);
-        if (localStorage.getItem("refreshToken") === refreshToken) handleLogoutAndRedirect();
+        const refreshStatus = axios.isAxiosError(refreshError) ? refreshError.response?.status : undefined;
+        const expiredSession = refreshStatus === 401 || refreshStatus === 410;
+        // A network error while refreshing in the background does not prove the session expired.
+        if (localStorage.getItem("refreshToken") === refreshToken &&
+          (expiredSession || window.location.pathname !== "/")) {
+          handleLogoutAndRedirect();
+        }
         return Promise.reject(refreshError);
       } finally {
         isRefreshing = false;

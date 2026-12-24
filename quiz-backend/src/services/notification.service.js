@@ -18,6 +18,20 @@ function validId(value) {
   return typeof value === "string" && uuid.test(value);
 }
 
+function notificationId(value) {
+  if (!validId(value)) throw new ApiError(400, "Mã thông báo không hợp lệ.");
+  return value.toLowerCase();
+}
+
+function audit(tx, actor, action, id, meta) {
+  return tx.adminAuditLog.create({
+    data: {
+      adminId: actor.id, adminEmail: actor.email, action, targetType: "SystemNotification",
+      targetId: id, ipAddress: meta.ip ?? "unknown", userAgent: meta.userAgent,
+    },
+  });
+}
+
 export const notificationService = {
   async inbox(userId) {
     const items = await prisma.systemNotification.findMany({
@@ -29,17 +43,25 @@ export const notificationService = {
     return items.map(({ receipts, ...item }) => ({ ...item, isRead: receipts[0]?.read ?? false }));
   },
 
-  broadcasts() {
-    return prisma.systemNotification.findMany({
+  async broadcasts(value = "1") {
+    const requestedPage = Number(value);
+    if (typeof value !== "string" || !/^\d+$/.test(value) || !Number.isSafeInteger(requestedPage) || requestedPage < 1) {
+      throw new ApiError(400, "Trang thông báo không hợp lệ.");
+    }
+    const total = await prisma.systemNotification.count();
+    const totalPages = Math.ceil(total / limit);
+    const page = Math.min(requestedPage, Math.max(1, totalPages));
+    const data = await prisma.systemNotification.findMany({
       select: displayFields,
       orderBy: newest,
       take: limit,
+      skip: (page - 1) * limit,
     });
+    return { data, pagination: { page, totalPages, total } };
   },
 
   async publish(actor, body, meta) {
-    if (!validId(body?.id)) throw new ApiError(400, "Mã thông báo không hợp lệ.");
-    const id = body.id.toLowerCase();
+    const id = notificationId(body?.id);
     const title = requiredText(body.title, 120, "Tiêu đề");
     const message = requiredText(body.message, 2000, "Nội dung");
     try {
@@ -48,17 +70,13 @@ export const notificationService = {
           data: { id, title, message, createdBy: actor.id },
           select: displayFields,
         });
-        await tx.adminAuditLog.create({
-          data: {
-            adminId: actor.id,
-            adminEmail: actor.email,
-            action: "PUBLISH_SYSTEM_NOTIFICATION",
-            targetType: "SystemNotification",
-            targetId: item.id,
-            ipAddress: meta.ip ?? "unknown",
-            userAgent: meta.userAgent,
-          },
+        // After the insert, a concurrent deletion of this ID must have committed.
+        const deleted = await tx.adminAuditLog.findFirst({
+          where: { action: "DELETE_SYSTEM_NOTIFICATION", targetType: "SystemNotification", targetId: id },
+          select: { id: true },
         });
+        if (deleted) throw new ApiError(409, "Thông báo này đã được xóa.");
+        await audit(tx, actor, "PUBLISH_SYSTEM_NOTIFICATION", item.id, meta);
         return { item, created: true };
       });
     } catch (error) {
@@ -73,6 +91,37 @@ export const notificationService = {
       const { id: itemId, createdAt } = existing;
       return { item: { id: itemId, title, message, createdAt }, created: false };
     }
+  },
+
+  async edit(actor, rawId, body, meta) {
+    const id = notificationId(rawId);
+    const title = requiredText(body?.title, 120, "Tiêu đề");
+    const message = requiredText(body?.message, 2000, "Nội dung");
+    const previousTitle = requiredText(body?.previousTitle, 120, "Tiêu đề trước khi sửa");
+    const previousMessage = requiredText(body?.previousMessage, 2000, "Nội dung trước khi sửa");
+    return prisma.$transaction(async (tx) => {
+      const [item] = await tx.systemNotification.updateManyAndReturn({
+        where: { id, title: previousTitle, message: previousMessage },
+        data: { title, message },
+        select: displayFields,
+      });
+      if (item) {
+        await audit(tx, actor, "EDIT_SYSTEM_NOTIFICATION", id, meta);
+        return item;
+      }
+      const current = await tx.systemNotification.findUnique({ where: { id }, select: displayFields });
+      if (!current) throw new ApiError(404, "Không tìm thấy thông báo.");
+      if (current.title === title && current.message === message) return current;
+      throw new ApiError(409, "Thông báo đã được sửa ở nơi khác. Đóng cửa sổ và mở lại để xem bản mới.");
+    });
+  },
+
+  async remove(actor, rawId, meta) {
+    const id = notificationId(rawId);
+    await prisma.$transaction(async (tx) => {
+      const { count } = await tx.systemNotification.deleteMany({ where: { id } });
+      if (count) await audit(tx, actor, "DELETE_SYSTEM_NOTIFICATION", id, meta);
+    });
   },
 
   async updateReceipts(userId, body) {

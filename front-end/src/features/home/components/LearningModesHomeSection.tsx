@@ -1,5 +1,6 @@
 import { BookOpen, Timer, Layers, DoorOpen, ArrowUpRight } from "lucide-react";
 import { Link } from "react-router-dom";
+import { showInterfaceLink, useSiteInterface } from "../../site-interface/siteInterface";
 
 const modes = [
   { title: "Ôn tập", hint: "Học theo nhịp riêng", to: "/practice", icon: BookOpen, tone: "bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300" },
@@ -9,11 +10,14 @@ const modes = [
 ];
 
 export default function LearningModesHomeSection() {
+  const { settings } = useSiteInterface();
+  const visibleModes = modes.filter(({ to }) => showInterfaceLink(settings, to));
+  if (!visibleModes.length) return null;
   return (
     <section aria-labelledby="home-modes-title">
       <h2 id="home-modes-title" className="mb-3 text-lg font-extrabold tracking-tight sm:text-xl">Chọn cách học</h2>
       <nav aria-labelledby="home-modes-title" className="grid grid-cols-2 gap-2.5 md:grid-cols-4 sm:gap-3">
-        {modes.map(({title, hint, to, icon: Icon, tone}) => (
+        {visibleModes.map(({title, hint, to, icon: Icon, tone}) => (
           <Link key={to} to={to} className="group relative flex min-w-0 flex-col gap-2.5 rounded-2xl border border-[#e6dff0] bg-white p-3.5 transition-colors hover:border-violet-400 hover:bg-[#f9f5fc] dark:border-[#3b2f4e] dark:bg-[#211a2d] dark:hover:bg-[#2c213d] xl:flex-row xl:items-center">
             <span className={`grid size-10 shrink-0 place-items-center rounded-[0.8rem] ${tone}`}><Icon size={20} aria-hidden /></span>
             <span className="min-w-0 xl:pr-2">

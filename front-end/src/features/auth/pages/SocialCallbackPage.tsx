@@ -3,7 +3,7 @@ import { useDispatch } from "react-redux";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { Loader2 } from "lucide-react";
 import { setUser } from "../../../store/slices/auth.slice";
-import { completeSocialFlow, socialErrorMessage } from "../../../services/api/SocialAuth.api";
+import { completeSocialFlow, socialErrorCode, socialErrorMessage } from "../../../services/api/SocialAuth.api";
 import logo from "../../../assets/images/logo_quiz.png";
 
 export default function SocialCallbackPage() {
@@ -13,6 +13,7 @@ export default function SocialCallbackPage() {
   const dispatch = useDispatch();
   const result = useRef<ReturnType<typeof completeSocialFlow> | null>(null);
   const [error, setError] = useState("");
+  const [notLinked, setNotLinked] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -24,13 +25,24 @@ export default function SocialCallbackPage() {
         navigate("/profile?tab=security", { replace: true, state: { socialLinked: true } });
         return;
       }
+      if (session.mode === "signup") {
+        navigate("/register?google=1", { replace: true });
+        return;
+      }
+      if (session.mode === "verify-email") {
+        navigate(`/verify-email?email=${encodeURIComponent(session.email)}`, { replace: true });
+        return;
+      }
       localStorage.setItem("accessToken", session.accessToken);
       localStorage.setItem("refreshToken", session.refreshToken);
       dispatch(setUser(session.user));
       const home = session.user.role === "ADMIN" ? "/admin" : session.user.role === "TEACHER" ? "/teacher" : "/";
       navigate(session.returnPath || home, { replace: true });
     }).catch((failure) => {
-      if (active) setError(socialErrorMessage(failure));
+      if (active) {
+        setError(socialErrorMessage(failure));
+        setNotLinked(provider === "google" && socialErrorCode(failure) === "SOCIAL_NOT_LINKED");
+      }
     });
     return () => { active = false; };
   }, [provider, search, dispatch, navigate]);
@@ -44,8 +56,9 @@ export default function SocialCallbackPage() {
           <>
             <p role="alert" className="text-sm leading-6">{error}</p>
             <div className="flex flex-wrap gap-2">
+              {notLinked && <Link to="/register" className="btn-primary min-h-11">Đăng ký bằng Google</Link>}
               <Link to="/login" className="btn-primary min-h-11">Về trang đăng nhập</Link>
-              <Link to="/profile?tab=security" className="btn-outline min-h-11">Mở bảo mật tài khoản</Link>
+              <Link to="/profile?tab=security" className="btn-outline min-h-11">Liên kết tài khoản hiện có</Link>
             </div>
           </>
         ) : (

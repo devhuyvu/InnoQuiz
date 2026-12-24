@@ -6,6 +6,7 @@ import { useFavorites } from "../../community/useFavorites";
 import { getMediaUrl } from "../../../utils/media";
 import type { Quiz } from "../../../types/quiz.types";
 import { quizModeForPath } from "../quizDiscovery";
+import { useSiteInterface } from "../../site-interface/siteInterface";
 
 function subjectStyle(subject: string) {
   if (/tiếng|ngoại ngữ|english|ngôn ngữ/i.test(subject)) return { icon: Languages, theme: "bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-200" };
@@ -18,6 +19,7 @@ function subjectStyle(subject: string) {
 export function QuizCard({ quiz }: { quiz: Quiz }) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
+  const { settings } = useSiteInterface();
   const { ids, loading, toggle, authenticated } = useFavorites();
   const { showError } = useNotification();
   const [saving, setSaving] = useState(false);
@@ -55,11 +57,11 @@ export function QuizCard({ quiz }: { quiz: Quiz }) {
             <Icon aria-hidden size={36} strokeWidth={1.7} />
           </>
         )}
-        <button type="button" aria-label={`${favorite ? "Bỏ yêu thích" : "Yêu thích"} ${quiz.title}`} aria-pressed={favorite} disabled={saving || loading}
+        {settings.features.favorites !== false && <button type="button" aria-label={`${favorite ? "Bỏ yêu thích" : "Yêu thích"} ${quiz.title}`} aria-pressed={favorite} disabled={saving || loading}
           className="absolute top-3 right-3 z-10 grid size-11 cursor-pointer place-items-center rounded-full bg-white text-slate-600 shadow-xs hover:text-rose-600 aria-pressed:text-rose-600 disabled:opacity-60 dark:bg-gray-900 dark:text-slate-300 dark:aria-pressed:text-rose-400"
           onClick={saveFavorite}>
           <Heart aria-hidden size={19} fill={favorite ? "currentColor" : "none"} />
-        </button>
+        </button>}
       </div>
       <div className="flex flex-1 flex-col p-4 sm:p-5">
         <p className="truncate text-xs font-semibold text-indigo-700 dark:text-indigo-300">{category}</p>

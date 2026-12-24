@@ -120,7 +120,7 @@ export const adminNavigation: SidebarConfig = {
           path: "/admin/audit-log",
           icon: ScrollText,
         },
-        { label: "Cấu hình chung", path: "/admin/settings", icon: Settings },
+        { label: "Cài đặt giao diện", path: "/admin/settings", icon: Settings },
       ],
     },
   ],
@@ -145,7 +145,7 @@ export const adminBreadcrumbs: BreadcrumbMap = {
   reports: "Báo cáo tổng quan",
   security: "Bảo mật & Giám sát",
   "audit-log": "Nhật ký hoạt động",
-  settings: "Cấu hình chung",
+  settings: "Cài đặt giao diện",
   support: "Yêu cầu hỗ trợ",
   notifications: "Thông báo hệ thống",
 };
