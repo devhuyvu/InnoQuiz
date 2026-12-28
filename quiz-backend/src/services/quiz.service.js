@@ -58,8 +58,80 @@ async function insertQuizDefinition(tx, quizId, sections, questions) {
   if (answerRows.length) await tx.answer.createMany({ data: answerRows });
 }
 
+async function loadQuizListPage(prisma, where, pageNum, limitNum) {
+  const [quizzes, total] = await Promise.all([
+    prisma.quiz.findMany({
+      where,
+      skip: (pageNum - 1) * limitNum,
+      take: limitNum,
+      select: {
+        id: true,
+        title: true,
+        description: true,
+        coverUrl: true,
+        coverKey: true,
+        status: true,
+        majorScope: true,
+        quizMajors: {
+          select: {
+            major: {
+              select: { id: true, code: true, name: true },
+            },
+          },
+        },
+        timeLimit: true,
+        createdAt: true,
+        updatedAt: true,
+        author: {
+          select: {
+            id: true,
+            name: true,
+            avatar: true,
+          },
+        },
+        category: {
+          select: {
+            id: true,
+            name: true,
+            slug: true,
+          },
+        },
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+    }),
+    prisma.quiz.count({ where }),
+  ]);
+
+  let items = quizzes;
+  if (quizzes.length) {
+    // Prisma's nested counts aggregate all attempts and questions before applying LIMIT.
+    const quizIds = quizzes.map(({ id }) => id);
+    const countsForPage = { by: ["quizId"], where: { quizId: { in: quizIds } }, _count: { _all: true } };
+    const [questionCounts, attemptCounts] = await Promise.all([
+      prisma.question.groupBy(countsForPage),
+      prisma.quizAttempt.groupBy(countsForPage),
+    ]);
+    const questions = new Map(questionCounts.map(({ quizId, _count }) => [quizId, _count._all]));
+    const attempts = new Map(attemptCounts.map(({ quizId, _count }) => [quizId, _count._all]));
+    items = quizzes.map((quiz) => ({
+      ...quiz,
+      _count: { questions: questions.get(quiz.id) ?? 0, attempts: attempts.get(quiz.id) ?? 0 },
+    }));
+  }
+
+  return {
+    items,
+    total,
+    page: pageNum,
+    limit: limitNum,
+    totalPages: Math.ceil(total / limitNum) || 1,
+  };
+}
+
 export function createQuizService(prismaClient = prisma) {
   const prisma = prismaClient;
+  const pendingListPages = new Map();
+
   return {
   /**
    * Lấy danh sách bài thi đã xuất bản (PUBLISHED) có phân trang, tìm kiếm và lọc danh mục (cho trang công khai /quiz)
@@ -67,10 +139,8 @@ export function createQuizService(prismaClient = prisma) {
   async getAllQuizzes({ page = 1, limit = 10, search, categoryId, majorId, currentUser }) {
     const pageNum = Math.min(100000, Math.max(1, parseInt(page, 10) || 1));
     const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 10));
-    const skip = (pageNum - 1) * limitNum;
     const keyword = typeof search === "string" ? search.trim() : "";
     const match = { contains: keyword, mode: "insensitive" };
-
     const where = {
       status: "PUBLISHED",
       // Keep the search alternatives separate from the role and major alternatives.
@@ -81,64 +151,16 @@ export function createQuizService(prismaClient = prisma) {
       ...(categoryId && { categoryId }),
     };
 
-    const [items, total] = await Promise.all([
-      prisma.quiz.findMany({
-        where,
-        skip,
-        take: limitNum,
-        select: {
-          id: true,
-          title: true,
-          description: true,
-          coverUrl: true,
-          coverKey: true,
-          status: true,
-          majorScope: true,
-          quizMajors: {
-            select: {
-              major: {
-                select: { id: true, code: true, name: true },
-              },
-            },
-          },
-          timeLimit: true,
-          createdAt: true,
-          updatedAt: true,
-          author: {
-            select: {
-              id: true,
-              name: true,
-              avatar: true,
-            },
-          },
-          category: {
-            select: {
-              id: true,
-              name: true,
-              slug: true,
-            },
-          },
-          _count: {
-            select: {
-              questions: true,
-              attempts: true,
-            },
-          },
-        },
-        orderBy: [{ createdAt: "desc" }, { id: "asc" }],
-      }),
-      prisma.quiz.count({ where }),
-    ]);
+    // Match the complete visibility filter and only share queries while they are in flight.
+    const key = JSON.stringify([pageNum, limitNum, where]);
+    const pending = pendingListPages.get(key);
+    if (pending) return pending;
+    if (pendingListPages.size >= 128) return loadQuizListPage(prisma, where, pageNum, limitNum);
 
-    const totalPages = Math.ceil(total / limitNum) || 1;
-
-    return {
-      items,
-      total,
-      page: pageNum,
-      limit: limitNum,
-      totalPages,
-    };
+    const pageLoad = loadQuizListPage(prisma, where, pageNum, limitNum)
+      .finally(() => pendingListPages.delete(key));
+    pendingListPages.set(key, pageLoad);
+    return pageLoad;
   },
 
   /**

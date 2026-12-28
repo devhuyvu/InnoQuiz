@@ -8,6 +8,80 @@ import sharp from 'sharp';
 
 const quiz={id:'quiz',authorId:'author',status:'PUBLISHED',majorScope:'SPECIFIC_MAJORS',quizMajors:[{majorId:'allowed'}],questions:[{id:'question',explanation:'Secret solution',answers:[{id:'answer',content:'A',isCorrect:true}]}],sections:[{id:'section',questions:[{id:'question',explanation:'Secret solution',answers:[{id:'answer',content:'A',isCorrect:true}]}]}]};
 
+test('catalog only counts rows for quizzes in the requested page and defaults missing counts to zero', async () => {
+  const counts = [];
+  const db = {
+    quiz: {
+      findMany: async ({ skip, take, select }) => {
+        assert.equal(skip, 2);
+        assert.equal(take, 2);
+        assert.equal(select._count, undefined);
+        return [{ id: 'first' }, { id: 'second' }];
+      },
+      count: async () => 8,
+    },
+    question: { groupBy: async ({ where }) => {
+      counts.push(where.quizId.in);
+      return [{ quizId: 'first', _count: { _all: 9 } }];
+    } },
+    quizAttempt: { groupBy: async ({ where }) => {
+      counts.push(where.quizId.in);
+      return [{ quizId: 'second', _count: { _all: 3 } }];
+    } },
+  };
+
+  assert.deepEqual(await createQuizService(db).getAllQuizzes({ page: 2, limit: 2 }), {
+    items: [
+      { id: 'first', _count: { questions: 9, attempts: 0 } },
+      { id: 'second', _count: { questions: 0, attempts: 3 } },
+    ],
+    total: 8,
+    page: 2,
+    limit: 2,
+    totalPages: 4,
+  });
+  assert.deepEqual(counts, [['first', 'second'], ['first', 'second']]);
+});
+
+test('concurrent catalog requests share identical filters without retaining results or mixing users', async () => {
+  const reads = [];
+  const db = { quiz: {
+    findMany: async ({ where }) => { reads.push(where); return []; },
+    count: async () => 0,
+  } };
+  const service = createQuizService(db);
+  const student = { id: 'student-one', role: 'STUDENT', majorId: 'engineering' };
+  const results = await Promise.all([
+    service.getAllQuizzes({ page: '1', search: ' Java ' }),
+    service.getAllQuizzes({ page: 1, search: 'Java' }),
+    service.getAllQuizzes({ search: 'Java', currentUser: student }),
+    service.getAllQuizzes({ search: 'Java', currentUser: { ...student, id: 'student-two' } }),
+    service.getAllQuizzes({ search: 'Java', categoryId: 'different-category' }),
+  ]);
+  assert.equal(reads.length, 4);
+  assert.ok(results.every((page) => page.items.length === 0));
+  assert.deepEqual(reads[0].AND[0], { majorScope: 'ALL_MAJORS' });
+  assert.deepEqual(reads[1].AND[0].OR.at(-1), { authorId: 'student-one' });
+  assert.deepEqual(reads[2].AND[0].OR.at(-1), { authorId: 'student-two' });
+  await service.getAllQuizzes({ search: 'Java' });
+  assert.equal(reads.length, 5);
+});
+
+test('a failed catalog read is cleared so the next request can retry', async () => {
+  let reads = 0;
+  const db = { quiz: {
+    findMany: async () => {
+      if (++reads === 1) throw new Error('Database unavailable');
+      return [];
+    },
+    count: async () => 0,
+  } };
+  const service = createQuizService(db);
+  await assert.rejects(service.getAllQuizzes({}), { message: 'Database unavailable' });
+  assert.deepEqual((await service.getAllQuizzes({})).items, []);
+  assert.equal(reads, 2);
+});
+
 test('quiz and section endpoints enforce the same major entitlement and hide solutions',async()=>{
   const db={quiz:{findUnique:async()=>structuredClone(quiz)},user:{findUnique:async()=>({id:'student',role:'STUDENT',majorId:'foreign',status:'ACTIVE'})}};
   const quizService=createQuizService(db),quizSectionService=createQuizSectionService(db);
