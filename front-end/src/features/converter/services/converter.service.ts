@@ -76,6 +76,7 @@ interface RawQuestionCandidate {
   lines: RawCandidateLine[];
   media: NormalizedMedia[];
   nextCodeLine?: number;
+  nextListItem?: number;
   pendingMetadata?: {
     sourceNumber?: number;
     answerMode?: string;
@@ -381,6 +382,10 @@ function partitionDocumentCandidates(
       if (/^https?:\/\/\S+/i.test(sanitized)) continue;
       if (/^\d{1,2}\/\d{1,2}\/\d{2,4}.*EduQuiz/i.test(sanitized)) continue;
       if (/^\d+\s*\/\s*\d+$/.test(sanitized)) continue;
+      if (block.sourceFormat === "PDF" && /^[-–—]{2,}\s*(?:hết|end of (?:test|exam))\s*[-–—]{2,}$/iu.test(sanitized)) {
+        flushCandidate();
+        continue;
+      }
 
       // Section Header (Phần 1, Phần MMT 1, Chương 2...)
       const secCheck = detectSectionHeader(sanitized);
@@ -468,6 +473,7 @@ function partitionDocumentCandidates(
             },
           ],
           media: pendingImages,
+          nextListItem: stem.endsWith(":") ? 1 : undefined,
           pendingMetadata: pendingMetadata || undefined,
         };
         pendingMetadata = null;
@@ -487,6 +493,17 @@ function partitionDocumentCandidates(
             rawText: rawLine,
             sanitized,
             numberedCode: true,
+            source: { page: block.page, blockIndex: block.order },
+            blockId: block.id,
+          });
+          continue;
+        }
+        if (index === currentCandidate.nextListItem && !body.endsWith("?") &&
+            !currentCandidate.lines.some((line) => isOptionLine(line.sanitized))) {
+          currentCandidate.nextListItem = index + 1;
+          currentCandidate.lines.push({
+            rawText: rawLine,
+            sanitized,
             source: { page: block.page, blockIndex: block.order },
             blockId: block.id,
           });
@@ -920,7 +937,8 @@ function parseQuestionCandidate(
     normalizedOptions = parsedOptions.map((opt, idx): NormalizedOption => {
       const content = opt.isCode
         ? opt.contentParts.join("\n").trim()
-        : cleanAnswerText(normalizeTextFragment(joinProseLines(opt.contentParts.map(repairCharacterSpacing))));
+        : cleanAnswerText(normalizeTextFragment(joinProseLines(opt.contentParts.map(repairCharacterSpacing))))
+          .replace(/\b((?:[A-Za-z_$][\w$]*\.){2,})\s+\*/g, "$1*");
 
       return {
         id: `opt-${secOrder}-${qOrder}-${idx + 1}`,
@@ -1140,14 +1158,16 @@ function parseQuestionCandidate(
     const hasSuspiciousShort = normalizedOptions.some((o) => {
       const text = o.content.trim();
       if (text.length >= 20) return false;
-      if (usesCodeIdentifiers || (hasWrittenKey && /^[A-Z]{2,}$/.test(text))) return false;
+      if (/^địa chỉ IP(?:v[46])?$/iu.test(text) || /^[A-Z]{2,}$/.test(text)) return false;
+      if (/^(?:[<>!=&|+*/%^~-]{1,3}|\(\s*\)|\[\s*\]|\{\s*\}|"\s*"|'\s*')$/.test(text)) return false;
+      if (usesCodeIdentifiers) return false;
       if (text.length === 2 && ALL_VIET_SYLLABLES.has(text.toLowerCase())) return false;
       // Đáp án số, phần trăm, phương trình ngắn là hợp lệ
       if (/^(đúng|sai|true|false|yes|no)$/i.test(text)) return false;
       if (/^-?[\d.,]+%?$/.test(text)) return false; // Số hoặc phần trăm: "80%", "0", "92,5%", "-1.0"
       if (/^[A-Za-z_]+=.+$/.test(text)) return false; // Phương trình: "h=119", "s=6", "S=6000"
       if (/^[A-Z](-[A-Z])+(-[A-Z])?$/.test(text)) return false; // Nhãn đường đi: "K-E-F", "C-F", "C-D-F"
-      if (/^[A-Z]$/.test(text) && normalizedOptions.every((opt) => /^[A-Z]$/.test(opt.content.trim()))) return false; // Tất cả đáp án đều là 1 chữ cái
+      if (/^[A-Za-z0-9]$/.test(text) && normalizedOptions.every((opt) => /^[A-Za-z0-9]$/.test(opt.content.trim()))) return false;
       return (
         /^(địa chỉ|này sẽ|định thì|thông qua|lý yêu cầu|trong một|cho mình|cấp phát)/i.test(text) ||
         text.length < 3

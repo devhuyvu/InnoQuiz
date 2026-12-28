@@ -170,8 +170,19 @@ export function cleanQuestionText(str: string): string {
   res = res.replace(/\s*\{\s*(?:hình\s*minh\s*họa|hình\s*ảnh|ảnh|hình|image)\s*[:\.\-]?\s*.*?\}\s*$/i, "");
   res = res.replace(/\{\s*(?:hình\s*minh\s*họa|hình\s*ảnh|ảnh|hình|image)\s*[:\.\-]?\s*.*?\}/gi, "");
   // Bỏ ngoặc kép bao quanh “ ”, " ", ' '
-  res = res.replace(/^[\s“"”'‘`«]+/, "").replace(/[\s”"“'’`»]+$/, "");
+  res = stripTrailingQuote(res.replace(/^[\s“"”'‘`«]+/, ""));
   return res.trim();
+}
+
+function stripTrailingQuote(value: string): string {
+  const match = value.match(/^(.*?)([”"“'’`»]+)$/s);
+  if (!match) return value;
+  const [, before, trailing] = match;
+  const quote = trailing[0];
+  const paired = quote === '"' || quote === "'" || quote === "`";
+  // A quote inside an option may delimit code or a quoted phrase rather than wrap the option.
+  if (paired && before.split(quote).length % 2 === 0) return before + quote;
+  return before.trimEnd();
 }
 
 /**
@@ -180,6 +191,7 @@ export function cleanQuestionText(str: string): string {
 export function cleanAnswerText(str: string): string {
   if (!str) return "";
   let res = str.trim();
+  if (/^(?:"\s*"|'\s*'|“\s*”)$/.test(res)) return res;
   // 1. Bỏ dấu sao & ký tự thoát \* hoặc ★ ✔ & ngoặc kép đầu
   res = res.replace(/^(?:\\?\*|★|✔|[\s“"”'‘`«])+/, "");
   // 2. Bỏ mã EduQuiz: TA( 1,1 )=“, TB(2,1)=“, TC(18,4)=“, T(1,1)=, etc.
@@ -187,11 +199,13 @@ export function cleanAnswerText(str: string): string {
   // 3. Bỏ ngoặc kép đầu nếu có sau mã thẻ
   res = res.replace(/^[\s“"”'‘`«]+/, "");
   // 4. Bỏ nhãn chữ cái a. b. c. d. A. B. C. D. 1. 2. ở đầu
-  res = res.replace(/^(?:\[|\()?([a-hA-H]|\d+)[\.\)\:\-\]]\s*/, "");
+  if (!/^\(\d+\)\s*(?:[,;.]|và(?:\s|$)|$)/iu.test(res)) {
+    res = res.replace(/^(?:\[|\()?([a-hA-H]|\d+)[.):\]-]\s*/, "");
+  }
   // 5. Bỏ dấu sao còn sót lại sau nhãn (ví dụ "A.*")
   res = res.replace(/^(?:\\?\*|★|✔|\s)+/, "");
   // 6. Bỏ ngoặc kép đầu và cuối còn sót
-  res = res.replace(/^[\s“"”'‘`«]+/, "").replace(/[\s”"“'’`»]+$/, "");
+  res = stripTrailingQuote(res.replace(/^[\s“"”'‘`«]+/, ""));
   return res.trim();
 }
 

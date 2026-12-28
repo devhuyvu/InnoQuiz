@@ -11,6 +11,50 @@ try {
   const { convertDocumentBlocks, convertText } = await server.ssrLoadModule(
     "/src/features/converter/services/converter.service.ts",
   );
+  const { restorePdfOptionColumns } = await server.ssrLoadModule(
+    "/src/features/converter/extractors/pdf-option-layout.ts",
+  );
+
+  function pdfLine(y, ...columns) {
+    let raw = "";
+    const runs = columns.map(([x, str]) => {
+      if (raw) raw += " ";
+      const start = raw.length;
+      raw += str;
+      return { start, item: { str, transform: [1, 0, 0, 1, x, y], width: 5 * str.length, height: 10 } };
+    });
+    return { y, raw, text: raw, runs };
+  }
+
+  const pdfLayout = restorePdfOptionColumns([
+    pdfLine(140, [40, "A. (1) và (4)"], [300, "*B. (2), (3) và (4)"]),
+    pdfLine(158, [40, "C. Biên dịch rồi"]),
+    pdfLine(172, [40, "thực thi"]),
+    pdfLine(158, [300, "D. Thực thi rồi"]),
+    pdfLine(172, [300, "biên dịch"]),
+  ]);
+  assert.deepEqual(pdfLayout.map((line) => line.text), [
+    "A. (1) và (4)", "*B. (2), (3) và (4)", "C. Biên dịch rồi thực thi", "D. Thực thi rồi biên dịch",
+  ]);
+
+  const pdfReview = convertDocumentBlocks([{
+    type: "TEXT", sourceFormat: "PDF", order: 0, content: [
+      "Câu 68: Xếp đúng thứ tự các bước:",
+      "1. Viết mã nguồn", "2. Biên dịch", "3. Kiểm tra", "4. Thực thi",
+      ...pdfLayout.map((line) => line.text),
+      'Câu 69: Xử lý lỗi "Connection error" như thế nào?',
+      "try {", "connect();", "} catch (IOException e) {", "e.printStackTrace();", "}",
+      "A. <<", "*B. !", 'C. " "', "D. [ ]", "--- HẾT ---", "Dòng chân trang",
+    ].join("\n"),
+  }]).normalized.sections[0].questions;
+  assert.deepEqual(pdfReview.map((q) => q.sourceNumber), [68, 69]);
+  assert.match(pdfReview[0].content, /1\. Viết mã nguồn.*4\. Thực thi/);
+  assert.deepEqual(pdfReview[0].options.map((o) => o.content), [
+    "(1) và (4)", "(2), (3) và (4)", "Biên dịch rồi thực thi", "Thực thi rồi biên dịch",
+  ]);
+  assert.ok(pdfReview[1].content.includes("e.printStackTrace();"));
+  assert.deepEqual(pdfReview[1].options.map((o) => o.content), ["<<", "!", '" "', "[ ]"]);
+  assert.ok(pdfReview.every((q) => q.parseStatus === "VALID" && q.options[1].isCorrect));
 
   const missingSpaces = convertText(`Câu1:ViệtNamlàgì?
 A.HàNội

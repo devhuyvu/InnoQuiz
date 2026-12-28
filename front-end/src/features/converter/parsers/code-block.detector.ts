@@ -28,12 +28,12 @@ const CODE_LINE_PATTERNS = [
   /^\s*(?:for|while|if|else\s+if|switch)\s*\(.*[){]/i,
   /^\s*else\s*\{?\s*$/,
   /^\s*return\b.*[;{]/i,
-  /^\s*(?:try|catch|finally)\b.*[){]/i,
+  /^\s*\}?\s*(?:try|catch|finally)\b.*[){]/i,
 ];
 
 // Regex kiểm tra dòng lựa chọn bắt buộc có Anchor ở đầu dòng (Anchored Option Line)
 export const ANCHORED_OPTION_LINE =
-  /^\s*(\\\*|\*|★|✔)?\s*(?:\[([A-Ha-h])\]|\(([A-Ha-h])\)|([A-Ha-h])[.):-])(?:\s*(\\\*|\*|★|✔))?\s*(?=\S)/;
+  /^\s*(?![A-Ha-h]\.[A-Za-z_$][\w$]*\s*\([^)]*\)\s*;)(\\\*|\*|★|✔)?\s*(?:\[([A-Ha-h])\]|\(([A-Ha-h])\)|([A-Ha-h])[.):-])(?:\s*(\\\*|\*|★|✔))?\s*(?=\S)/;
 
 /**
  * Kiểm tra xem một dòng có phải là dòng bắt đầu của một khối mã nguồn hay không.

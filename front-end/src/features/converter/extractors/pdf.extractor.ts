@@ -6,6 +6,7 @@ import type { ReadDocumentOptions } from "../../../utils/fileDocumentReader";
 import { decodeLegacyEncodedLineBreaks } from "../normalizers/legacy-linebreak.normalizer";
 
 import { readPdfAnswerColors, type PdfTextLine, type PdfTextRun } from "./pdf-answer-colors";
+import { restorePdfOptionColumns } from "./pdf-option-layout";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfjsWorker;
 
@@ -316,7 +317,7 @@ async function extractPages(
 
     const pageExtractedImages = (await Promise.all(imagePromises)).filter((item) => item !== null);
 
-    const textLines: PdfTextLine[] = [];
+    const extractedLines: PdfTextLine[] = [];
     let lineY: number | null = null;
     let text = "";
     let runs: PdfTextRun[] = [];
@@ -325,7 +326,10 @@ async function extractPages(
 
     const finishLine = () => {
       if (lineY !== null && text.trim()) {
-        textLines.push({ y: lineY, raw: text, text: decodeLegacyEncodedLineBreaks(text.trim()), runs });
+        const decoded = decodeLegacyEncodedLineBreaks(text.trim());
+        // Printed browser headers are often emitted after the page's body text.
+        const isPrintHeader = lineY < viewport.height * 0.05 && /^\d{1,2}:\d{2}\s+\d{1,2}\/\d{1,2}\/\d{2,4}(?:\s|$)/.test(decoded);
+        if (!isPrintHeader) extractedLines.push({ y: lineY, raw: text, text: decoded, runs });
       }
       lineY = null;
       text = "";
@@ -352,6 +356,7 @@ async function extractPages(
     }
     finishLine();
 
+    const textLines = restorePdfOptionColumns(extractedLines);
     const marks = await readPdfAnswerColors(pdf, page, ops, textLines, options?.signal).catch((error: unknown) => {
       options?.signal?.throwIfAborted();
       console.warn("Không đọc được màu đánh dấu trên trang PDF", pageNumber, error);
