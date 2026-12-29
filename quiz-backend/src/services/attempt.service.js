@@ -6,6 +6,7 @@ import { StatusCodes } from "http-status-codes";
 import ApiError from "../utils/ApiError.js";
 import { ensureActivePet } from "./pet.service.js";
 import { awardPetXp } from "./pet-rewards.js";
+import { recordCompletedAttempt } from "../domain/attempt-events.js";
 import { assertActivityOpen, activityResultVisible, assertActivityMembership } from "../domain/activities.js";
 
 // A hidden activity result must also remain hidden in the wrong-answer bank.
@@ -657,6 +658,7 @@ export function createAttemptService(prisma = defaultPrisma, schema = databaseSc
 
       await tx.userAnswer.deleteMany({ where: { attemptId: sessionId } });
       await tx.userAnswer.createMany({ data: answersToUpsert });
+      const finishedAt = new Date();
       await tx.quizAttempt.update({
         where: { id: sessionId },
         data: {
@@ -667,10 +669,11 @@ export function createAttemptService(prisma = defaultPrisma, schema = databaseSc
           totalPoints: totalPossibleScore,
           score: scorePercent,
           status: "COMPLETED",
-          finishedAt: new Date(),
+          finishedAt,
         },
       });
       if (!expired && (!attempt.activity || activityResultVisible(attempt.activity))) await awardPetXp(tx, { ...attempt, status: 'COMPLETED' }, answersToUpsert.filter(answer => answer.isCorrect).map(answer => answer.questionId));
+      await recordCompletedAttempt(tx, attempt, finishedAt);
     }, { timeout: 30000 });
 
     return await this.getResult(userId, sessionId);

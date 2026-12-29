@@ -12,7 +12,10 @@
     "db:migrate": "prisma migrate dev",
     "test:pet": "node --test tests/pet.test.js tests/pet.integration.test.js",
     "test": "node --test tests/account-security.test.js tests/registration-consent.test.js tests/result-publication.test.js tests/activity-policy.test.js tests/activity-quiz-options.test.js tests/activity-class-options.test.js tests/attempt-expiry.test.js tests/community.test.js tests/workspace.test.js tests/quiz-integrity.test.js tests/quiz-integrity.services.test.js tests/pet.test.js tests/database-schema-errors.test.js",
-    "test:web": "node tests/web-e2e.mjs"
+    "test:web": "node tests/web-e2e.mjs",
+    "test:infrastructure": "node tests/infrastructure-e2e.mjs",
+    "worker:outbox": "node src/workers/outbox-publisher.js",
+    "worker:attempt-reports": "node src/workers/attempt-reports.js"
   },
   "keywords": [],
   "author": "",
@@ -30,9 +33,11 @@
     "express-rate-limit": "^8.7.0",
     "http-status-codes": "^2.3.0",
     "jsonwebtoken": "^9.0.3",
+    "kafkajs": "^2.2.4",
     "multer": "^2.4.0",
     "nodemailer": "^10.0.11",
     "pg": "^8.23.0",
+    "redis": "^6.4.0",
     "sharp": "^0.35.5",
     "swagger-jsdoc": "^6.3.0",
     "swagger-ui-express": "^5.0.1"

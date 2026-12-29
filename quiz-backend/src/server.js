@@ -7,6 +7,7 @@ import { corsOptions } from './config/corsOptions.js'
 import { errorHandlingMiddleware } from './middlewares/errorHandlingMiddleware.js'
 import { swaggerSpec } from './config/swagger.js'
 import { securityCheckMiddleware, antiScrapingMiddleware } from './middlewares/rateLimiter.js'
+import { traceCatalogRequests } from './utils/catalogTelemetry.js'
 import path from 'path'
 import fs from 'fs'
 
@@ -14,6 +15,7 @@ const app = express();
 
 // 1. Trust proxy an toàn
 app.set('trust proxy', 1);
+app.use(traceCatalogRequests);
 
 app.use(cors(corsOptions));
 app.use(express.json({ limit: '25mb' }));

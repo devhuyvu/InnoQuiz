@@ -1,4 +1,5 @@
 import rateLimit from "express-rate-limit";
+import { timeCatalogStep } from "../utils/catalogTelemetry.js";
 import {
   extractClientIp,
   checkBlockedIdentifier,
@@ -17,10 +18,10 @@ export const securityCheckMiddleware = async (req, res, next) => {
     const rawIp = extractClientIp(req);
     const userId = req.jwtDecoded?.id || req.user?.id || null;
 
-    const blocked = await checkBlockedIdentifier({
+    const blocked = await timeCatalogStep("securityCheckMs", () => checkBlockedIdentifier({
       ip: rawIp,
       userId,
-    });
+    }));
 
     if (blocked) {
       // Ghi nhận sự kiện truy cập từ IP / User bị chặn

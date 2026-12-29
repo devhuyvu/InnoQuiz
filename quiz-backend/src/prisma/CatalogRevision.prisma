@@ -1,0 +1,4 @@
+model CatalogRevision {
+  id      Int    @id
+  version BigInt @default(1)
+}

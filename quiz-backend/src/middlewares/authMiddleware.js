@@ -4,6 +4,7 @@ import ApiError from '../utils/ApiError.js'
 import { env } from '../utils/constants.js'
 import { prisma } from '../config/DB.js'
 import { validateSessionUser } from '../services/sessionValidation.service.js'
+import { timeCatalogStep } from '../utils/catalogTelemetry.js'
 
 const authenticationUser = async (req, res, next) => {
   try {
@@ -31,19 +32,21 @@ const authenticationUser = async (req, res, next) => {
 }
 
 const optionalAuth = async (req, res, next) => {
-  try {
-    const accessToken = req.headers.authorization?.split(' ')[1]
-    if (accessToken) {
-      const payload = await JwtToken.verifyToken(accessToken, env.SECRETKEY_ACCESSTOKEN)
-      const user = await validateSessionUser(prisma, payload)
-      if (user) {
-        req.jwtDecoded = user
-        req.user = user
+  await timeCatalogStep("authMs", async () => {
+    try {
+      const accessToken = req.headers.authorization?.split(' ')[1]
+      if (accessToken) {
+        const payload = await JwtToken.verifyToken(accessToken, env.SECRETKEY_ACCESSTOKEN)
+        const user = await validateSessionUser(prisma, payload)
+        if (user) {
+          req.jwtDecoded = user
+          req.user = user
+        }
       }
+    } catch (err) {
+      // Ignore invalid/expired token for public/optional routes
     }
-  } catch (err) {
-    // Ignore invalid/expired token for public/optional routes
-  }
+  })
   next()
 }
 

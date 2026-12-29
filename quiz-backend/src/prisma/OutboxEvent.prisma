@@ -1,0 +1,41 @@
+model OutboxEvent {
+  id               String   @id @default(uuid())
+  eventType        String
+  aggregateId      String
+  aggregateVersion Int      @default(1)
+  occurredAt       DateTime
+  payload          Json
+  attempts         Int      @default(0)
+  availableAt      DateTime @default(now())
+  leaseToken       String?
+  leaseUntil       DateTime?
+  publishedAt      DateTime?
+
+  @@unique([eventType, aggregateId, aggregateVersion])
+  @@index([publishedAt, availableAt, occurredAt])
+}
+
+model ProcessedEvent {
+  consumer    String
+  eventId     String
+  processedAt DateTime @default(now())
+
+  @@id([consumer, eventId])
+}
+
+model AttemptReportTotal {
+  quizId         String   @id
+  completedCount Int      @default(0)
+  updatedAt      DateTime @updatedAt
+}
+
+model ConsumerFailure {
+  consumer   String
+  topic      String
+  partition  Int
+  offset     String
+  reason     String
+  recordedAt DateTime @default(now())
+
+  @@id([consumer, topic, partition, offset])
+}

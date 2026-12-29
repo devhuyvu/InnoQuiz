@@ -1,5 +1,29 @@
 import { StatusCodes } from "http-status-codes";
 import { quizService } from "../services/quiz.service.js";
+import { prisma } from "../config/DB.js";
+import { createCatalogCache, isPublicCatalogRequest } from "../services/cache/catalog-cache.js";
+
+const publicCatalogCache = process.env.CATALOG_CACHE_ENABLED === "true"
+  ? import("../config/redis.js").then(({ createRedisConnection }) => {
+    const namespace = process.env.REDIS_CACHE_NAMESPACE || process.env.VERCEL_ENV || "local";
+    const ttlSeconds = Number(process.env.REDIS_CACHE_TTL_SECONDS || 20);
+    if (!/^[a-z0-9-]{1,40}$/.test(namespace) || !Number.isInteger(ttlSeconds) || ttlSeconds < 5 || ttlSeconds > 60) {
+      throw new Error("Invalid catalog cache configuration");
+    }
+    return createCatalogCache({
+      redis: createRedisConnection(process.env.REDIS_URL),
+      namespace,
+      ttlSeconds,
+      readRevision: async () => {
+        const row = await prisma.catalogRevision.findUnique({ where: { id: 1 }, select: { version: true } });
+        return row?.version.toString();
+      },
+    });
+  }).catch(() => {
+    console.warn(JSON.stringify({ event: "quiz_catalog_cache_configuration_failed" }));
+    return undefined;
+  })
+  : undefined;
 
 export const quizController = {
   // Lấy danh sách bài thi công khai
@@ -7,14 +31,11 @@ export const quizController = {
     try {
       const { page, limit, search, categoryId, majorId } = req.query;
       const currentUser = req.user || req.jwtDecoded || null;
-      const result = await quizService.getAllQuizzes({
-        page,
-        limit,
-        search,
-        categoryId,
-        majorId,
-        currentUser,
+      const read = (options) => quizService.getAllQuizzes({
+        page, limit, search, categoryId, majorId, currentUser, ...options,
       });
+      const cache = publicCatalogCache && isPublicCatalogRequest(req) ? await publicCatalogCache : undefined;
+      const result = cache ? await cache(read) : await read();
 
       return res.status(StatusCodes.OK).json({
         success: true,

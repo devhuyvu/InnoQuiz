@@ -4,6 +4,7 @@ import { quizVisibility, assertQuizDefinitionEditable } from '../domain/quiz-int
 import { StatusCodes } from "http-status-codes";
 import ApiError from "../utils/ApiError.js";
 import { isQuizMediaKey, storageService } from "./storage/storage.service.js";
+import { timeCatalogStep } from "../utils/catalogTelemetry.js";
 
 async function insertQuizDefinition(tx, quizId, sections, questions) {
   const sectionRows = [];
@@ -59,7 +60,7 @@ async function insertQuizDefinition(tx, quizId, sections, questions) {
 }
 
 async function loadQuizListPage(prisma, where, pageNum, limitNum) {
-  const [quizzes, total] = await Promise.all([
+  const [quizzes, total] = await timeCatalogStep("catalogPageMs", () => Promise.all([
     prisma.quiz.findMany({
       where,
       skip: (pageNum - 1) * limitNum,
@@ -100,17 +101,17 @@ async function loadQuizListPage(prisma, where, pageNum, limitNum) {
       orderBy: [{ createdAt: "desc" }, { id: "asc" }],
     }),
     prisma.quiz.count({ where }),
-  ]);
+  ]));
 
   let items = quizzes;
   if (quizzes.length) {
     // Prisma's nested counts aggregate all attempts and questions before applying LIMIT.
     const quizIds = quizzes.map(({ id }) => id);
     const countsForPage = { by: ["quizId"], where: { quizId: { in: quizIds } }, _count: { _all: true } };
-    const [questionCounts, attemptCounts] = await Promise.all([
+    const [questionCounts, attemptCounts] = await timeCatalogStep("catalogCountsMs", () => Promise.all([
       prisma.question.groupBy(countsForPage),
       prisma.quizAttempt.groupBy(countsForPage),
-    ]);
+    ]));
     const questions = new Map(questionCounts.map(({ quizId, _count }) => [quizId, _count._all]));
     const attempts = new Map(attemptCounts.map(({ quizId, _count }) => [quizId, _count._all]));
     items = quizzes.map((quiz) => ({
@@ -136,7 +137,7 @@ export function createQuizService(prismaClient = prisma) {
   /**
    * Lấy danh sách bài thi đã xuất bản (PUBLISHED) có phân trang, tìm kiếm và lọc danh mục (cho trang công khai /quiz)
    */
-  async getAllQuizzes({ page = 1, limit = 10, search, categoryId, majorId, currentUser }) {
+  async getAllQuizzes({ page = 1, limit = 10, search, categoryId, majorId, currentUser, catalogRevision, sharePending = true }) {
     const pageNum = Math.min(100000, Math.max(1, parseInt(page, 10) || 1));
     const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 10));
     const keyword = typeof search === "string" ? search.trim() : "";
@@ -152,7 +153,8 @@ export function createQuizService(prismaClient = prisma) {
     };
 
     // Match the complete visibility filter and only share queries while they are in flight.
-    const key = JSON.stringify([pageNum, limitNum, where]);
+    if (!sharePending) return loadQuizListPage(prisma, where, pageNum, limitNum);
+    const key = JSON.stringify([pageNum, limitNum, where, catalogRevision]);
     const pending = pendingListPages.get(key);
     if (pending) return pending;
     if (pendingListPages.size >= 128) return loadQuizListPage(prisma, where, pageNum, limitNum);
