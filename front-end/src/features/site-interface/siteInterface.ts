@@ -37,7 +37,9 @@ export type BannerScreen = keyof typeof bannerOptions;
 export const imageSlots = ["desktop", "mobile"] as const;
 export type BannerImageSlot = (typeof imageSlots)[number];
 export type SiteBanner = {
+  id: string;
   enabled: boolean;
+  campusPhoto: boolean;
   title: string;
   description: string;
   alt: string;
@@ -46,15 +48,43 @@ export type SiteBanner = {
   revision: string;
   images: Record<BannerImageSlot, boolean>;
 };
+export type BannerGroup = {
+  revision: string;
+  mode: "single" | "slideshow";
+  intervalSeconds: number;
+  showDefault: boolean;
+  items: SiteBanner[];
+};
 export type SiteInterface = {
   features: Partial<Record<InterfaceFeature, boolean>>;
   banners: Partial<Record<BannerScreen, SiteBanner>>;
+  bannerGroups?: Partial<Record<BannerScreen, BannerGroup>>;
 };
 
 export const emptyBanner: SiteBanner = {
-  enabled: false, title: "", description: "", alt: "", action: "", href: "", revision: "",
+  id: "", enabled: true, campusPhoto: false, title: "", description: "", alt: "", action: "", href: "", revision: "",
   images: { desktop: false, mobile: false },
 };
+export const emptyBannerGroup: BannerGroup = {
+  revision: "", mode: "single", intervalSeconds: 6, showDefault: true, items: [],
+};
+export const defaultHomeBanner = {
+  title: "Hôm nay bạn ôn gì?",
+  description: "Tìm đề theo học phần, luyện từng câu hoặc làm bài thi thử có bấm giờ.",
+};
+
+export function bannerGroupFor(settings: SiteInterface, screen: BannerScreen): BannerGroup {
+  const group = settings.bannerGroups?.[screen];
+  if (group) return group;
+  const existing = settings.banners[screen];
+  if (!existing) return emptyBannerGroup;
+  return { ...emptyBannerGroup, revision: existing.revision, items: [{ ...existing, id: existing.id || "legacy" }] };
+}
+
+export function shownBanners(group: BannerGroup) {
+  const active = group.items.filter(item => item.enabled);
+  return group.mode === "slideshow" ? active : active.slice(0, 1);
+}
 
 function matchesFeaturePath(href: string, paths: readonly string[]) {
   const path = href.split(/[?#]/, 1)[0].replace(/\/+$/, "") || "/";
@@ -77,8 +107,10 @@ export function findBannerScreen(pathname: string): BannerScreen | undefined {
 
 const route = "/site-interface";
 const adminRoute = "/admin" + route;
-const imagePath = (screen: BannerScreen, slot: BannerImageSlot, revision: string) =>
-  `/banners/${screen}/images/${slot}?${new URLSearchParams({ revision })}`;
+const bannerPath = (screen: BannerScreen) => `/banners/${screen}`;
+type BannerImageSource = Pick<SiteBanner, "id" | "revision">;
+const imagePath = (screen: BannerScreen, slot: BannerImageSlot, banner: BannerImageSource) =>
+  `${bannerPath(screen)}/images/${slot}?${new URLSearchParams({ revision: banner.revision, id: banner.id })}`;
 
 export const siteInterfaceApi = {
   async publicConfig(signal?: AbortSignal) {
@@ -97,15 +129,26 @@ export const siteInterfaceApi = {
       const file = files[slot];
       if (file) form.append(slot, file);
     }
-    return (await privateApi.put<SiteBanner>(adminRoute + "/banners/" + screen, form, {
+    return (await privateApi.put<BannerGroup>(adminRoute + bannerPath(screen) + "/" + banner.id, form, {
       headers: { "Content-Type": "multipart/form-data" },
     })).data;
   },
-  imageUrl(screen: BannerScreen, slot: BannerImageSlot, revision: string) {
-    return publicApi.getUri({ url: route + imagePath(screen, slot, revision) });
+  async saveDisplay(screen: BannerScreen, group: BannerGroup) {
+    const { items, ...settings } = group;
+    return (await privateApi.patch<BannerGroup>(adminRoute + bannerPath(screen), {
+      ...settings, order: items.map(banner => banner.id),
+    })).data;
   },
-  async adminImage(screen: BannerScreen, slot: BannerImageSlot, revision: string, signal: AbortSignal) {
-    return (await privateApi.get<Blob>(adminRoute + imagePath(screen, slot, revision), { responseType: "blob", signal })).data;
+  async deleteBanner(screen: BannerScreen, banner: SiteBanner) {
+    return (await privateApi.delete<BannerGroup>(adminRoute + bannerPath(screen) + "/" + banner.id, {
+      params: { revision: banner.revision },
+    })).data;
+  },
+  imageUrl(screen: BannerScreen, slot: BannerImageSlot, banner: SiteBanner) {
+    return publicApi.getUri({ url: route + imagePath(screen, slot, banner) });
+  },
+  async adminImage(screen: BannerScreen, slot: BannerImageSlot, banner: BannerImageSource, signal: AbortSignal) {
+    return (await privateApi.get<Blob>(adminRoute + imagePath(screen, slot, banner), { responseType: "blob", signal })).data;
   },
 };
 

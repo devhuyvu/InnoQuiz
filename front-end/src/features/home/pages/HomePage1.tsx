@@ -5,18 +5,19 @@ import HubtCampusPhoto from "../../../components/ui/HubtCampusPhoto";
 import { QuizFilter } from "../../quizzes/components/QuizFilter";
 import { useQuizFilterOptions } from "../../quizzes/hooks/useQuizList";
 import { InterfaceBanner } from "../../site-interface/InterfaceBanner";
-import { useSiteInterface } from "../../site-interface/siteInterface";
+import { bannerGroupFor, defaultHomeBanner, shownBanners, useSiteInterface } from "../../site-interface/siteInterface";
 
 export default function StudyBanner() {
   const navigate = useNavigate();
   const { settings } = useSiteInterface();
+  const bannerGroup = bannerGroupFor(settings, "home");
   const [category, setCategory] = useState("");
   const [major, setMajor] = useState("");
   const { categories, majors, filtersLoading, filtersError, retryFilters } = useQuizFilterOptions();
 
   return (
     <section aria-labelledby="home-study-title" className="space-y-4 sm:space-y-5">
-      {settings.banners.home?.enabled ? (
+      {shownBanners(bannerGroup).length || !bannerGroup.showDefault ? (
         <>
           <h1 id="home-study-title" className="sr-only">Trang chủ Inno Quiz</h1>
           <InterfaceBanner screen="home" />
@@ -25,10 +26,10 @@ export default function StudyBanner() {
         <div className="relative z-10 flex min-w-0 flex-col items-start justify-center px-5 pt-7 pb-3 sm:px-8 sm:py-9 xl:px-11 xl:py-11">
           <p className="mb-2.5 text-sm font-semibold text-[#bde7d6]">Dành cho sinh viên HUBT</p>
           <h1 id="home-study-title" className="max-w-[13ch] text-balance text-[2.1rem] leading-[1.06] font-extrabold tracking-[-0.045em] text-[#fff9f3] md:text-[2.75rem] xl:text-[3.55rem]">
-            Hôm nay bạn ôn gì?
+            {defaultHomeBanner.title}
           </h1>
           <p className="mt-3 max-w-md text-sm leading-relaxed text-[#e1d5ea] sm:mt-4 sm:text-base">
-            Tìm đề theo học phần, luyện từng câu hoặc làm bài thi thử có bấm giờ.
+            {defaultHomeBanner.description}
           </p>
           <div className="mt-5 flex flex-wrap gap-2 sm:mt-7">
             <a href="#tra-cuu-de" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#bcebd6] px-3.5 text-sm font-extrabold text-[#182b26] hover:bg-[#d1f7e6] focus-visible:outline-[#bcebd6] sm:px-4">
