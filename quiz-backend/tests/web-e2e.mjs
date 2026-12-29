@@ -157,8 +157,12 @@ try {
     await request(bannerPath, { role: "TEACHER", method: "PUT", body: form(), status: 403 });
     await request(bannerPath, { role: "ADMIN", method: "PUT", body: form({ ...draft, href: "//bad.example" }), status: 400 });
     await request(bannerPath, { role: "ADMIN", method: "PUT", body: form(draft, { desktop: Buffer.from("not an image") }), status: 400 });
+    await request(bannerPath, { role: "ADMIN", method: "PUT", body: form(draft, { desktop: Buffer.alloc(1750 * 1024 + 1) }), status: 413 });
     const published = await request(bannerPath, { role: "ADMIN", method: "PUT", body: form(draft, { desktop: image, mobile: image }) });
     assert.deepEqual(published.images, { desktop: true, mobile: true });
+    const { id: legacyId, campusPhoto: _campusPhoto, ...legacy } = published;
+    assert.equal(legacyId, "legacy");
+    await db.securitySetting.update({ where: { key: "SITE_INTERFACE:banner:profile" }, data: { value: JSON.stringify(legacy) } });
     const publicConfig = await request(publicPath);
     assert.equal(publicConfig.banners.profile.title, draft.title);
     assert.equal(publicConfig.banners.home, undefined);
@@ -175,6 +179,55 @@ try {
     assert.equal((await request(publicPath)).banners.profile, undefined);
     assert.equal((await request(adminPath, { role: "ADMIN" })).banners.profile.enabled, false);
     assert.equal((await fetch(imageUrl)).status, 404);
+  });
+  await check("admins organize, edit and delete individual slides while public access respects display mode", async () => {
+    const publicPath = "/site-interface";
+    const adminPath = "/admin/site-interface";
+    const path = adminPath + "/banners/catalog";
+    const first = randomUUID();
+    const second = randomUUID();
+    const draft = { title: "Banner một", description: "Lịch thi", alt: "Lịch thi", action: "", href: "",
+      enabled: true, campusPhoto: false, removeImages: [], revision: "" };
+    function save(id, settings, bytes) {
+      const body = new FormData();
+      body.append("settings", JSON.stringify(settings));
+      if (bytes) body.append("mobile", new Blob([bytes], { type: "image/png" }), "sample.png");
+      return request(path + "/" + id, { role: "ADMIN", method: "PUT", body });
+    }
+    const image = await sharp({ create: { width: 12, height: 8, channels: 3, background: "#4f46e5" } }).avif().toBuffer();
+    await save(first, draft, image);
+    const collection = await save(second, { ...draft, title: "Banner hai", campusPhoto: true });
+    assert.deepEqual(collection.items.map(item => item.id), [first, second]);
+    assert.deepEqual((await request(publicPath)).bannerGroups.catalog.items.map(item => item.id), [first]);
+    const initial = { mode: "slideshow", intervalSeconds: 3, showDefault: true, revision: collection.revision, order: [second, first] };
+    await request(path, { role: "STUDENT", method: "PATCH", body: initial, status: 403 });
+    await request(path, { role: "ADMIN", method: "PATCH", body: { ...initial, intervalSeconds: 0 }, status: 400 });
+    await request(path, { role: "ADMIN", method: "PATCH", body: { ...initial, order: [first, first] }, status: 400 });
+    const reordered = await request(path, { role: "ADMIN", method: "PATCH", body: initial });
+    assert.notEqual(reordered.revision, collection.revision);
+    const shown = (await request(publicPath)).bannerGroups.catalog;
+    assert.equal(shown.mode, "slideshow");
+    assert.equal(shown.intervalSeconds, 3);
+    assert.deepEqual(shown.items.map(item => item.id), [second, first]);
+    const previous = shown.items[1];
+    const mobile = (banner) => `http://127.0.0.1:${port}/v1${publicPath}/banners/catalog/images/mobile?id=${banner.id}&revision=${banner.revision}`;
+    assert.equal((await fetch(mobile(previous))).status, 200);
+    await request(path, { role: "ADMIN", method: "PATCH", body: initial, status: 409 });
+    const updated = await save(first, { ...draft, title: "Banner một đã sửa", revision: previous.revision });
+    const edited = updated.items.find(item => item.id === first);
+    assert.equal(edited.title, "Banner một đã sửa");
+    assert.equal(edited.images.mobile, true);
+    assert.equal((await fetch(mobile(previous))).status, 404);
+    assert.equal((await fetch(mobile(edited))).status, 200);
+    const deletion = (role, revision, status) =>
+      request(path + "/" + first + "?revision=" + revision, { role, method: "DELETE", status });
+    await deletion("TEACHER", edited.revision, 403);
+    await deletion("ADMIN", previous.revision, 409);
+    const remaining = await deletion("ADMIN", edited.revision, 200);
+    assert.deepEqual(remaining.items.map(item => item.id), [second]);
+    assert.equal((await fetch(mobile(edited))).status, 404);
+    assert.equal(await db.securitySetting.count({ where: { key: `SITE_INTERFACE:image:catalog:${first}:mobile` } }), 0);
+    assert.deepEqual((await request(adminPath, { role: "ADMIN" })).bannerGroups.catalog.items.map(item => item.id), [second]);
   });
   if (useSocialFixtures) {
     await check("Google and Facebook require account linkage, consume the attempt once and reuse account sessions", () =>
