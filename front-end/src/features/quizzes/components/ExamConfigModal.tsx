@@ -2,6 +2,8 @@ import React, { useState } from "react";
 import type { ExamConfig, ExamMode } from "../../../types/attempt.types";
 import { EXAM_MODES_LIST } from "./ExamModeSelector";
 import { X, Sliders, Shuffle, Play, Loader2 } from "lucide-react";
+import { Select } from "../../../components/ui/select";
+import { practiceAdvanceOptions, readPracticeAdvanceSeconds, savePracticeAdvanceSeconds } from "../practiceSession";
 
 interface ExamConfigModalProps {
   isOpen: boolean;
@@ -26,12 +28,8 @@ export const ExamConfigModal: React.FC<ExamConfigModalProps> = ({
   const [duration, setDuration] = useState<number>(defaultTimeLimit || 30);
   const [shuffleQuestions, setShuffleQuestions] = useState(true);
   const [shuffleOptions, setShuffleOptions] = useState(true);
-  const [showAnswerImmediately, setShowAnswerImmediately] = useState(
-    mode === "PRACTICE" || mode === "FLASHCARD"
-  );
-  const [showExplanation, setShowExplanation] = useState(
-    mode === "PRACTICE" || mode === "FLASHCARD"
-  );
+  const [showExplanation, setShowExplanation] = useState(true);
+  const [advanceSeconds, setAdvanceSeconds] = useState(readPracticeAdvanceSeconds);
   const [source, setSource] = useState<"ALL" | "WRONG_ANSWERS">("ALL");
 
   if (!isOpen) return null;
@@ -39,15 +37,15 @@ export const ExamConfigModal: React.FC<ExamConfigModalProps> = ({
   const modeInfo = EXAM_MODES_LIST.find((m) => m.id === mode) || EXAM_MODES_LIST[0];
 
   const handleStart = () => {
+    if (mode === "PRACTICE") savePracticeAdvanceSeconds(advanceSeconds);
     onConfirm({
       mode,
       questionCount: Number(questionCount) || maxQuestions,
       duration: mode === "PRACTICE" || mode === "FLASHCARD" ? undefined : Number(duration),
       shuffleQuestions,
       shuffleOptions,
-      showAnswerImmediately:
-        mode === "PRACTICE" || mode === "FLASHCARD" ? true : showAnswerImmediately,
-      showExplanation: mode === "PRACTICE" || mode === "FLASHCARD" ? true : showExplanation,
+      showAnswerImmediately: mode === "PRACTICE" || mode === "FLASHCARD",
+      showExplanation: mode === "FLASHCARD" || (mode === "PRACTICE" && showExplanation),
       source,
     });
   };
@@ -197,20 +195,12 @@ export const ExamConfigModal: React.FC<ExamConfigModalProps> = ({
 
             {mode === "PRACTICE" && (
               <>
-                <label className="flex items-center justify-between p-2.5 rounded-xl border border-slate-100 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40 cursor-pointer">
-                  <div>
-                    <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                      Hiển thị đáp án ngay sau khi chọn
-                    </p>
-                    <p className="text-[10px] text-slate-400">Xem đúng/sai tức thì</p>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={showAnswerImmediately}
-                    onChange={(e) => setShowAnswerImmediately(e.target.checked)}
-                    className="w-4 h-4 accent-indigo-600 rounded"
-                  />
-                </label>
+                <Select
+                  label="Tự chuyển câu"
+                  options={practiceAdvanceOptions}
+                  value={advanceSeconds}
+                  onChange={(event) => setAdvanceSeconds(Number(event.target.value))}
+                />
 
                 <label className="flex items-center justify-between p-2.5 rounded-xl border border-slate-100 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40 cursor-pointer">
                   <div>

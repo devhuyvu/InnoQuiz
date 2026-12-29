@@ -20,6 +20,10 @@ async function lockAttempt(tx, userId, sessionId) {
   await tx.quizAttempt.updateMany({ where: { id: sessionId, userId }, data: { id: sessionId } });
 }
 
+function canShowStudyAnswers(mode, config, activityId) {
+  return !activityId && (mode === "PRACTICE" || mode === "FLASHCARD") && config?.showAnswerImmediately === true;
+}
+
 // Helper: Shuffle array
 function shuffleArray(array) {
   const arr = [...array];
@@ -299,13 +303,16 @@ export function createAttemptService(prisma = defaultPrisma, schema = databaseSc
       });
     });
 
-    // 6. Format Question payload (safe, no isCorrect for MOCK_EXAM / TEST)
+    // Personal practice can grade the choice on screen before the save finishes.
+    const revealPracticeAnswers = sessionMode === "PRACTICE" &&
+      canShowStudyAnswers(sessionMode, sessionConfig, attempt.activityId);
     const formattedQuestions = questionPool.map((q) => {
       let answers = q.answers.map((a) => ({
         id: a.id,
         content: a.content,
         order: a.order,
         media: a.media,
+        ...(revealPracticeAnswers && { isCorrect: a.isCorrect }),
       }));
 
       if (sessionConfig.shuffleOptions) {
@@ -419,7 +426,7 @@ export function createAttemptService(prisma = defaultPrisma, schema = databaseSc
     });
 
     const config = attempt.config || {};
-    const showImmediately = ['PRACTICE', 'FLASHCARD'].includes(attempt.mode) && config.showAnswerImmediately;
+    const showImmediately = canShowStudyAnswers(attempt.mode, config, attempt.activityId);
     const petXpEarned = attempt.mode === 'PRACTICE' && isCorrect ? await awardPetXp(tx, attempt, [questionId]) : 0;
 
     if (showImmediately) {
@@ -430,7 +437,7 @@ export function createAttemptService(prisma = defaultPrisma, schema = databaseSc
         answerId: targetAnswerId,
         isCorrect,
         pointsEarned,
-        explanation: question.explanation,
+        explanation: config.showExplanation !== false ? question.explanation : undefined,
         correctAnswerId: correctAnswer?.id || null,
         correctAnswerContent: correctAnswer?.content || null,
         petXpEarned,
@@ -507,7 +514,7 @@ export function createAttemptService(prisma = defaultPrisma, schema = databaseSc
         : attempt.quiz.questions;
 
     const config = attempt.config || {};
-    const showAnswerImmediately = ['PRACTICE', 'FLASHCARD'].includes(attempt.mode) && config.showAnswerImmediately;
+    const showAnswerImmediately = canShowStudyAnswers(attempt.mode, config, attempt.activityId);
 
     const formattedQuestions = orderedQuestions.map((q) => {
       const answers = q.answers.map((a) => {
@@ -525,7 +532,7 @@ export function createAttemptService(prisma = defaultPrisma, schema = databaseSc
         type: q.type,
         points: q.points,
         order: q.order,
-        explanation: showAnswerImmediately ? q.explanation : undefined,
+        explanation: showAnswerImmediately && config.showExplanation !== false ? q.explanation : undefined,
         answers,
         media: q.media,
       };
@@ -533,7 +540,7 @@ export function createAttemptService(prisma = defaultPrisma, schema = databaseSc
 
     const userAnswerMap = {};
     for (const ans of attempt.answers) {
-      userAnswerMap[ans.questionId] = ans.answerId;
+      if (ans.answerId) userAnswerMap[ans.questionId] = ans.answerId;
     }
 
     return {

@@ -81,6 +81,7 @@ try {
       questions: {
         create: [0, 1].map((order) => ({
           content: `Choose correct ${order + 1}`,
+          explanation: `Practice explanation ${order + 1}`,
           order,
           answers: {
             create: [
@@ -550,7 +551,7 @@ try {
     },
   );
   await check(
-    "practice awards XP once and history/progress persist",
+    "personal practice preloads feedback, preserves XP once, and keeps other answer keys private",
     async () => {
       const practice = await request("/attempts/start", {
         role: "STUDENT",
@@ -563,6 +564,22 @@ try {
           questionId: question.id,
           answerId: question.answers.find((a) => a.isCorrect).id,
         };
+      assert.equal(practice.questions[0].answers.find((answer) => answer.id === body.answerId).isCorrect, true);
+      assert.equal(practice.questions[0].explanation, question.explanation);
+      const resumed = await request(`/exam-sessions/${practice.sessionId}`, { role: "STUDENT" });
+      assert.equal(resumed.questions[0].answers.find((answer) => answer.id === body.answerId).isCorrect, true);
+
+      for (const [mode, immediate] of [["MOCK_EXAM", true], ["PRACTICE", false]]) {
+        const hidden = await request("/exam-sessions", {
+          role: "STUDENT", method: "POST", status: 201,
+          body: { quizId: quiz.id, mode, config: { showAnswerImmediately: immediate, showExplanation: false } },
+        });
+        const reopened = await request(`/exam-sessions/${hidden.sessionId}`, { role: "STUDENT" });
+        for (const version of [hidden, reopened]) {
+          assert.ok(version.questions.every((item) =>
+            !Object.hasOwn(item, "explanation") && item.answers.every((answer) => !Object.hasOwn(answer, "isCorrect"))));
+        }
+      }
       const first = await request(`/attempts/${practice.sessionId}/answers`, {
         role: "STUDENT",
         method: "POST",

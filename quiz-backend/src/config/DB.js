@@ -19,12 +19,24 @@ class InstrumentedPool extends pg.Pool {
   }
 }
 
-// Establish connection pool using node-postgres
-const pool = new InstrumentedPool({
-  connectionString: env.DATABASE_URL || process.env.DATABASE_URL,
-});
-export const databaseSchema = process.env.DATABASE_SCHEMA || new URL(env.DATABASE_URL || process.env.DATABASE_URL).searchParams.get('schema') || 'public';
+function schemaFromDatabaseUrl(connectionString) {
+  if (!connectionString) {
+    throw new Error("Thiếu DATABASE_URL. Thêm biến này vào môi trường chạy hoặc tệp quiz-backend/.env.");
+  }
+  try {
+    return new URL(connectionString).searchParams.get("schema") || "public";
+  } catch {
+    throw new Error("DATABASE_URL không hợp lệ. Hãy kiểm tra lại chuỗi kết nối PostgreSQL trong cấu hình backend.");
+  }
+}
+
+const connectionString = env.DATABASE_URL || process.env.DATABASE_URL;
+export const databaseSchema = process.env.DATABASE_SCHEMA || schemaFromDatabaseUrl(connectionString);
 if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(databaseSchema)) throw new Error('Invalid database schema configuration');
+
+const pool = new InstrumentedPool({
+  connectionString,
+});
 const adapter = new PrismaPg(pool, { schema: databaseSchema });
 
 // Instantiate client with the driver adapter

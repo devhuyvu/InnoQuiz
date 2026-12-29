@@ -32,8 +32,13 @@ import { useNotification } from "../../../components/Notification";
 import { getErrorMessage } from "../../../utils/errorMessage";
 import { getMediaUrl } from "../../../utils/media";
 import { LazyImage } from "../../../components/ui/LazyImage";
+import { Select } from "../../../components/ui/select";
 import { refreshPets } from "../../pet/petProgress";
 import { celebrateCorrectAnswer } from "../../pet/floatingPet";
+import {
+  practiceAdvanceOptions, practiceAnswerFeedback, readPracticeAdvanceSeconds,
+  savePracticeAdvanceSeconds, type PracticeFeedback,
+} from "../practiceSession";
 
 export const QuizTakingPage: React.FC = () => {
   const { id: quizId, attemptId: routeAttemptId } = useParams<{
@@ -43,6 +48,10 @@ export const QuizTakingPage: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const submittingRef = useRef(false);
+  const saveQueue = useRef(Promise.resolve());
+  const latestSavedAnswers = useRef(new Map<string, Promise<void>>());
+  const questionContentRef = useRef<HTMLDivElement>(null);
+  const focusNextQuestion = useRef(false);
   const { showError } = useNotification();
 
   const [attempt, setAttempt] = useState<StartAttemptResponse | null>(
@@ -52,24 +61,26 @@ export const QuizTakingPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [userAnswers, setUserAnswers] = useState<Record<string, string>>(attempt?.userAnswers || {});
-  const [practiceFeedback, setPracticeFeedback] = useState<
-    Record<
-      string,
-      {
-        isCorrect: boolean;
-        explanation?: string | null;
-        correctAnswerId?: string | null;
-        pointsEarned?: number;
-      }
-    >
-  >({});
+  const [serverFeedback, setServerFeedback] = useState<Record<string, PracticeFeedback>>({});
+  const [advanceSeconds, setAdvanceSeconds] = useState(readPracticeAdvanceSeconds);
+  const [advanceRequest, setAdvanceRequest] = useState<{ sessionId?: string; questionId: string } | null>(null);
   const [timeLeft, setTimeLeft] = useState<number | null>(() => remainingSessionSeconds(attempt));
   const [submitting, setSubmitting] = useState(false);
   const [isSubmitModalOpen, setIsSubmitModalOpen] = useState(false);
   const [isMobilePaletteOpen, setIsMobilePaletteOpen] = useState(false);
-  const [saveError, setSaveError] = useState<{ questionId: string; answerId: string } | null>(null);
+  const [saveError, setSaveError] = useState<{ questionId: string; answerId: string | null } | null>(null);
 
   const sessionId = routeAttemptId || attempt?.sessionId || attempt?.attemptId;
+  const activeSaveSession = useRef(sessionId);
+  useEffect(() => {
+    const pending = latestSavedAnswers.current;
+    activeSaveSession.current = sessionId;
+    return () => {
+      activeSaveSession.current = undefined;
+      pending.clear();
+      saveQueue.current = Promise.resolve();
+    };
+  }, [sessionId]);
 
   // 1. Load active session data
   useEffect(() => {
@@ -91,7 +102,8 @@ export const QuizTakingPage: React.FC = () => {
         setAttempt(outcome.attempt);
         setUserAnswers(outcome.attempt.userAnswers || {});
         setTimeLeft(remainingSessionSeconds(outcome.attempt));
-        setPracticeFeedback({});
+        setServerFeedback({});
+        setAdvanceRequest(null);
         setCurrentIndex(0);
         setSaveError(null);
       }
@@ -154,6 +166,33 @@ export const QuizTakingPage: React.FC = () => {
 
   // Determine current question & section
   const currentQuestion = questions[currentIndex];
+  const currentQuestionId = currentQuestion?.id;
+  const isPersonalPractice = attempt?.mode === "PRACTICE" && !attempt.activityId;
+  const immediateFeedback = isPersonalPractice && attempt.config?.showAnswerImmediately === true;
+  const feedbackFor = (question: typeof currentQuestion) => immediateFeedback && question
+    ? practiceAnswerFeedback(question, userAnswers[question.id], serverFeedback[question.id])
+    : undefined;
+  const currentFeedback = feedbackFor(currentQuestion);
+  const canAdvance = Boolean(currentFeedback) && isPersonalPractice && advanceSeconds > 0 &&
+    advanceRequest?.sessionId === sessionId && advanceRequest?.questionId === currentQuestionId &&
+    currentIndex < questions.length - 1 && !submitting && !isSubmitModalOpen && !isMobilePaletteOpen;
+
+  useEffect(() => {
+    if (!canAdvance) return;
+    const timer = window.setTimeout(() => {
+      focusNextQuestion.current = true;
+      setAdvanceRequest(null);
+      setCurrentIndex((index) => Math.min(index + 1, questions.length - 1));
+    }, advanceSeconds * 1000);
+    return () => window.clearTimeout(timer);
+  }, [canAdvance, advanceRequest, advanceSeconds, questions.length]);
+
+  useEffect(() => {
+    if (focusNextQuestion.current && currentQuestionId) {
+      focusNextQuestion.current = false;
+      questionContentRef.current?.focus();
+    }
+  }, [currentQuestionId]);
 
   const currentSection = useMemo(() => {
     if (!currentQuestion) return sections[0];
@@ -187,45 +226,65 @@ export const QuizTakingPage: React.FC = () => {
     return `${m}:${s}`;
   };
 
-  // 4. Handle selecting answer
-  const handleSelectAnswer = async (questionId: string, answerId: string) => {
-    setUserAnswers((prev) => ({ ...prev, [questionId]: answerId }));
-
-    if (sessionId) {
+  function saveSelectedAnswer(questionId: string, answerId: string | null) {
+    if (!sessionId || submittingRef.current) return;
+    setSaveError((previous) => previous?.questionId === questionId ? null : previous);
+    const latest = latestSavedAnswers.current;
+    const isCurrent = () => activeSaveSession.current === sessionId && latest.get(questionId) === write;
+    // Serialize saves within one session and skip obsolete selections still in the queue.
+    const write: Promise<void> = saveQueue.current.then(async () => {
+      if (!isCurrent() || submittingRef.current) return;
       try {
         const res = await attemptApi.saveAnswer(sessionId, {
           questionId,
           answerId,
-          selectedAnswerIds: [answerId],
+          selectedAnswerIds: answerId ? [answerId] : [],
         });
-        setSaveError(previous => previous?.questionId === questionId ? null : previous);
-        if (res.petXpEarned) {
-          refreshPets();
-        }
+        if (activeSaveSession.current === sessionId && res.petXpEarned) refreshPets();
+        if (!isCurrent() || submittingRef.current) return;
         if (res.isCorrect) celebrateCorrectAnswer({ sessionId, questionId, petId: res.petId, xp: res.petXpEarned ?? 0 });
 
-        // If Practice mode with immediate feedback
-        if (res.isCorrect !== undefined) {
-          setPracticeFeedback((prev) => ({
+        if (immediateFeedback && answerId && typeof res.isCorrect === "boolean") {
+          const isCorrect = res.isCorrect;
+          setServerFeedback((prev) => ({
             ...prev,
             [questionId]: {
-              isCorrect: res.isCorrect!,
+              answerId,
+              isCorrect,
               explanation: res.explanation,
               correctAnswerId: res.correctAnswerId,
-              pointsEarned: res.pointsEarned,
             },
           }));
         }
       } catch (err: unknown) {
-        console.error("Auto save answer error:", err);
-        setSaveError({ questionId, answerId });
+        if (isCurrent() && !submittingRef.current) {
+          console.error("Auto save answer error:", err);
+          setSaveError({ questionId, answerId });
+        }
       }
-    }
-  };
+    });
+    latest.set(questionId, write);
+    saveQueue.current = write;
+    void write.then(() => { if (isCurrent()) latest.delete(questionId); });
+  }
 
-  // Chuyển sang câu hỏi tiếp theo tuần tự và mượt mà (không chặn popup nhảy cóc phần)
-  const handleNextQuestion = () => {
-    setCurrentIndex((p) => Math.min(questions.length - 1, p + 1));
+  function handleSelectAnswer(questionId: string, answerId: string) {
+    if (submittingRef.current) return;
+    setUserAnswers((prev) => ({ ...prev, [questionId]: answerId }));
+    setAdvanceRequest(isPersonalPractice ? { sessionId, questionId } : null);
+    saveSelectedAnswer(questionId, answerId);
+  }
+
+  function goToQuestion(index: React.SetStateAction<number>) {
+    setAdvanceRequest(null);
+    setCurrentIndex(index);
+  }
+
+  const handleNextQuestion = () => goToQuestion((index) => Math.min(questions.length - 1, index + 1));
+  const handlePreviousQuestion = () => goToQuestion((index) => Math.max(0, index - 1));
+  const openSubmitModal = () => {
+    setAdvanceRequest(null);
+    setIsSubmitModalOpen(true);
   };
 
   // 5. Submit handler
@@ -233,6 +292,7 @@ export const QuizTakingPage: React.FC = () => {
     const activeSessionId = attempt?.sessionId || attempt?.attemptId || sessionId;
     if (submittingRef.current || !activeSessionId || activeSessionId !== sessionId || !attempt) return;
     submittingRef.current = true;
+    setAdvanceRequest(null);
     setSubmitting(true);
     setIsSubmitModalOpen(false);
 
@@ -263,6 +323,8 @@ export const QuizTakingPage: React.FC = () => {
 
   const handleKeyboard = useEffectEvent((e: KeyboardEvent) => {
       if (isSubmitModalOpen || submitting) return;
+      if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey ||
+        (e.target instanceof HTMLElement && e.target.closest("input, textarea, select, [contenteditable]"))) return;
       if (!attempt || !questions.length || attempt.mode === "FLASHCARD") return;
 
       const currentQ = questions[currentIndex];
@@ -274,14 +336,14 @@ export const QuizTakingPage: React.FC = () => {
         ? parseInt(key, 10) - 1
         : ["A", "B", "C", "D"].indexOf(key);
 
-      if (optionIndex >= 0 && optionIndex < currentQ.answers.length) {
+      if (!e.repeat && optionIndex >= 0 && optionIndex < currentQ.answers.length) {
         const targetAns = currentQ.answers[optionIndex];
         handleSelectAnswer(currentQ.id, targetAns.id);
       }
 
       // Navigate prev / next
       if (e.key === "ArrowLeft") {
-        setCurrentIndex((p) => Math.max(0, p - 1));
+        handlePreviousQuestion();
       } else if (e.key === "ArrowRight") {
         handleNextQuestion();
       }
@@ -340,7 +402,6 @@ export const QuizTakingPage: React.FC = () => {
     questions.length > 0 ? (totalAnswered / questions.length) * 100 : 0;
   const isLastQuestion = currentIndex === questions.length - 1;
   const isTimeCritical = timeLeft !== null && timeLeft <= 60;
-  const currentFeedback = currentQuestion ? practiceFeedback[currentQuestion.id] : null;
 
   // Question numbering display within section
   const totalQuestionsInSection = currentSection?.questions.length || 1;
@@ -439,7 +500,7 @@ export const QuizTakingPage: React.FC = () => {
 
           <button
             type="button"
-            onClick={() => setIsSubmitModalOpen(true)}
+            onClick={openSubmitModal}
             disabled={submitting}
             className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 transition-colors disabled:opacity-60 cursor-pointer shadow-sm shadow-emerald-600/20"
           >
@@ -465,7 +526,7 @@ export const QuizTakingPage: React.FC = () => {
                   key={sec.id || secIdx}
                   type="button"
                   onClick={() => {
-                    if (firstQIndex >= 0) setCurrentIndex(firstQIndex);
+                    if (firstQIndex >= 0) goToQuestion(firstQIndex);
                   }}
                   className={`px-3.5 py-1.5 rounded-xl text-xs font-bold shrink-0 flex items-center gap-2 transition-all cursor-pointer ${
                     isActive
@@ -494,7 +555,7 @@ export const QuizTakingPage: React.FC = () => {
       {/* ===== MAIN CONTENT ===== */}
       {attempt.activityId && <p role="note" className="mx-auto mt-4 w-full max-w-5xl px-4 text-xs text-slate-600 dark:text-slate-300">Hoạt động chuyển tab hoặc rời cửa sổ được ghi nhận để giảng viên xem xét. Đây là thông tin cảnh báo, không tự động kết luận vi phạm.</p>}
       <div className="flex-1 max-w-5xl mx-auto w-full px-4 py-6 flex flex-col lg:flex-row gap-6">
-        {saveError && <div role="alert" className="fixed bottom-24 left-4 right-4 z-30 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 sm:left-auto sm:max-w-sm"><p>Chưa lưu được đáp án. XP chỉ được ghi nhận sau khi lưu thành công.</p><button type="button" className="mt-2 min-h-11 font-bold underline" onClick={() => handleSelectAnswer(saveError.questionId, saveError.answerId)}>Thử lưu lại</button></div>}
+        {saveError && <div role="alert" className="fixed bottom-24 left-4 right-4 z-30 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 sm:left-auto sm:max-w-sm"><p>Chưa lưu được đáp án. XP chỉ được ghi nhận sau khi lưu thành công.</p><button type="button" className="mt-2 min-h-11 font-bold underline" onClick={() => saveSelectedAnswer(saveError.questionId, saveError.answerId)}>Thử lưu lại</button></div>}
         {/* Left Question Card */}
         <div className="flex-1">
           <div className="bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-slate-800 rounded-2xl p-6 shadow-xs space-y-6">
@@ -514,19 +575,20 @@ export const QuizTakingPage: React.FC = () => {
                     </span>
                   )}
                 </span>
-                {isPracticeMode && currentFeedback && (
+                {isPracticeMode && (
                   <span
-                    className={`text-xs font-bold px-2 py-0.5 rounded-md flex items-center gap-1 ${
+                    role="status"
+                    className={currentFeedback ? `text-xs font-bold px-2 py-0.5 rounded-md flex items-center gap-1 ${
                       currentFeedback.isCorrect
                         ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
                         : "bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300"
-                    }`}
+                    }` : "sr-only"}
                   >
-                    {currentFeedback.isCorrect ? (
+                    {currentFeedback && (currentFeedback.isCorrect ? (
                       <><CheckCircle2 className="w-3 h-3" /> Chính xác</>
                     ) : (
                       <><XCircle className="w-3 h-3" /> Chưa đúng</>
-                    )}
+                    ))}
                   </span>
                 )}
               </div>
@@ -535,7 +597,24 @@ export const QuizTakingPage: React.FC = () => {
               </span>
             </div>
 
-            <div className="text-base sm:text-lg font-bold text-[#0F172A] dark:text-white leading-relaxed">
+            {isPersonalPractice && (
+              <div className="max-w-[14rem]">
+                <Select
+                  label="Tự chuyển câu"
+                  options={practiceAdvanceOptions}
+                  value={advanceSeconds}
+                  disabled={submitting}
+                  onChange={(event) => {
+                    const seconds = Number(event.target.value);
+                    setAdvanceSeconds(seconds);
+                    savePracticeAdvanceSeconds(seconds);
+                    setAdvanceRequest(null);
+                  }}
+                />
+              </div>
+            )}
+
+            <div ref={questionContentRef} tabIndex={-1} className="text-base sm:text-lg font-bold text-[#0F172A] dark:text-white leading-relaxed">
               <QuestionContentRenderer content={currentQuestion.content} />
               {currentQuestion.media && currentQuestion.media.length > 0 && (
                 <div className="mt-3 flex flex-wrap gap-2.5">
@@ -592,6 +671,8 @@ export const QuizTakingPage: React.FC = () => {
                   <button
                     key={answer.id}
                     type="button"
+                    aria-pressed={isSelected}
+                    disabled={submitting}
                     onClick={() => handleSelectAnswer(currentQuestion.id, answer.id)}
                     className={`w-full text-left min-h-[52px] sm:min-h-[56px] px-4 py-3.5 rounded-xl border-2 transition-all flex items-start gap-3.5 cursor-pointer active:scale-[0.99] group ${borderCls}`}
                   >
@@ -634,21 +715,23 @@ export const QuizTakingPage: React.FC = () => {
                 <div className="flex items-center justify-between">
                   <p className="text-xs sm:text-sm font-bold text-indigo-900 dark:text-indigo-200 flex items-center gap-1.5">
                     <BookOpen className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-                    Giải thích chi tiết & Đáp án đúng:
+                    {currentFeedback.explanation ? "Giải thích và đáp án đúng" : "Đáp án đúng"}
                   </p>
                   <button
                     type="button"
                     onClick={() => {
+                      setAdvanceRequest(null);
                       setUserAnswers((prev) => {
                         const next = { ...prev };
                         delete next[currentQuestion.id];
                         return next;
                       });
-                      setPracticeFeedback((prev) => {
+                      setServerFeedback((prev) => {
                         const next = { ...prev };
                         delete next[currentQuestion.id];
                         return next;
                       });
+                      saveSelectedAnswer(currentQuestion.id, null);
                     }}
                     className="text-[11px] sm:text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1 cursor-pointer"
                   >
@@ -658,8 +741,8 @@ export const QuizTakingPage: React.FC = () => {
                 </div>
                 <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
                   {currentFeedback.explanation ||
-                    currentQuestion.explanation ||
-                    "Đáp án đúng là lựa chọn được tô viền xanh lá. Hãy ghi nhớ kiến thức trọng tâm này cho kỳ thi thật."}
+                    currentQuestion.answers.find((answer) => answer.id === currentFeedback.correctAnswerId)?.content ||
+                    "Đáp án đúng được tô viền xanh."}
                 </p>
               </div>
             )}
@@ -668,7 +751,7 @@ export const QuizTakingPage: React.FC = () => {
             <div className="flex items-center justify-between pt-5 border-t border-[#F1F5F9] dark:border-slate-800 gap-3">
               <button
                 type="button"
-                onClick={() => setCurrentIndex((p) => Math.max(0, p - 1))}
+                onClick={handlePreviousQuestion}
                 disabled={currentIndex === 0}
                 className="min-h-[48px] px-5 py-2.5 rounded-xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-[#111827] hover:bg-[#F8FAFC] dark:hover:bg-slate-800 text-xs sm:text-sm font-bold text-[#475569] dark:text-slate-300 flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer active:scale-98"
               >
@@ -680,7 +763,7 @@ export const QuizTakingPage: React.FC = () => {
                 {isLastQuestion ? (
                   <button
                     type="button"
-                    onClick={() => setIsSubmitModalOpen(true)}
+                    onClick={openSubmitModal}
                     disabled={submitting}
                     className="min-h-[48px] px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold flex items-center gap-2 transition-all disabled:opacity-60 cursor-pointer shadow-sm shadow-emerald-600/20 active:scale-98"
                   >
@@ -748,7 +831,7 @@ export const QuizTakingPage: React.FC = () => {
                         const globalIdx = questions.findIndex((gq) => gq.id === q.id);
                         const answered = !!userAnswers[q.id];
                         const isCurrent = globalIdx === currentIndex;
-                        const feedback = practiceFeedback[q.id];
+                        const feedback = feedbackFor(q);
                         const questionDisplayNumber = qLocalIdx + 1;
 
                         let cellCls =
@@ -770,7 +853,7 @@ export const QuizTakingPage: React.FC = () => {
                             key={q.id}
                             type="button"
                             onClick={() => {
-                              if (globalIdx >= 0) setCurrentIndex(globalIdx);
+                              if (globalIdx >= 0) goToQuestion(globalIdx);
                             }}
                             className={`w-8 h-8 rounded-lg text-xs font-bold transition-all cursor-pointer ${cellCls}`}
                             title={`${sec.title} - Câu ${questionDisplayNumber}${answered ? " (đã chọn)" : ""}`}
@@ -818,7 +901,7 @@ export const QuizTakingPage: React.FC = () => {
         <div className="flex items-center justify-between gap-2 max-w-lg mx-auto">
           <button
             type="button"
-            onClick={() => setCurrentIndex((p) => Math.max(0, p - 1))}
+            onClick={handlePreviousQuestion}
             disabled={currentIndex === 0}
             className="h-12 px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer active:scale-95"
           >
@@ -828,7 +911,10 @@ export const QuizTakingPage: React.FC = () => {
 
           <button
             type="button"
-            onClick={() => setIsMobilePaletteOpen(true)}
+            onClick={() => {
+              setAdvanceRequest(null);
+              setIsMobilePaletteOpen(true);
+            }}
             className="h-12 px-4 flex-1 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer active:scale-98"
           >
             <ListOrdered className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
@@ -838,7 +924,7 @@ export const QuizTakingPage: React.FC = () => {
           {isLastQuestion ? (
             <button
               type="button"
-              onClick={() => setIsSubmitModalOpen(true)}
+              onClick={openSubmitModal}
               disabled={submitting}
               className="h-12 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-sm active:scale-95"
             >
@@ -910,7 +996,7 @@ export const QuizTakingPage: React.FC = () => {
                         const globalIdx = questions.findIndex((gq) => gq.id === q.id);
                         const answered = !!userAnswers[q.id];
                         const isCurrent = globalIdx === currentIndex;
-                        const feedback = practiceFeedback[q.id];
+                        const feedback = feedbackFor(q);
                         const questionDisplayNumber = qLocalIdx + 1;
 
                         let cellCls =
@@ -933,7 +1019,7 @@ export const QuizTakingPage: React.FC = () => {
                             type="button"
                             onClick={() => {
                               if (globalIdx >= 0) {
-                                setCurrentIndex(globalIdx);
+                                goToQuestion(globalIdx);
                                 setIsMobilePaletteOpen(false);
                               }
                             }}
